@@ -10,6 +10,7 @@ import { ShopsPage } from "./pages/ShopsPage";
 import { BulkLooksPage } from "./pages/shop/BulkLooksPage";
 import { CreditsPage } from "./pages/shop/CreditsPage";
 import { GarmentsPage } from "./pages/shop/GarmentsPage";
+import { InstagramPage } from "./pages/shop/InstagramPage";
 import { ShopLayout } from "./pages/shop/ShopLayout";
 import { ShopSettingsPage } from "./pages/shop/ShopSettingsPage";
 
@@ -48,6 +49,7 @@ export function AppRouter() {
           <Route path="garments" element={<GarmentsPage />} />
           <Route path="bulk-looks" element={<BulkLooksPage />} />
           <Route path="settings" element={<ShopSettingsPage />} />
+          <Route path="instagram" element={<InstagramPage />} />
           <Route path="credits" element={<CreditsPage />} />
           <Route path="*" element={<Navigate to="garments" replace />} />
         </Route>

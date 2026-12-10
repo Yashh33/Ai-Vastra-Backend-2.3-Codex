@@ -2,7 +2,9 @@
 
 For each instagram_posts row in status 'pending' (inserted by the comment webhook):
 1. claim it: 'pending' -> 'preparing' in ONE conditional update, so two workers can never take
-   the same post. Rows with is_overridden = true are never claimed;
+   the same post. A row with is_overridden = true (the admin swapped in a shop photo) is claimed
+   only when source_frame_path is set, and goes straight to step 5 from that saved picture: no
+   Instagram read, no download, no pick, and source_frame_path is never replaced;
 2. read the post from Instagram with the shop's own token (never logged): save permalink,
    caption and media_type on the row;
 3. build candidate pictures (max 10): IMAGE -> the picture; CAROUSEL_ALBUM -> each child picture
@@ -160,29 +162,30 @@ def _upload_options() -> dict:
 # ---------------------------------------------------------------- 1. claim / stuck reset
 
 
+_CLAIM_COLUMNS = "id, shop_id, ig_media_id, is_overridden, source_frame_path, piece_type"
+
+
 def claim_next(client: Any) -> Optional[dict]:
-    """Oldest pending, not overridden post, moved to 'preparing' by one conditional update
-    (WHERE id = .. AND status = 'pending'): only one worker can win it. None if nothing to do."""
-    candidates = _rows(
-        client.table(TABLE)
-        .select("id, shop_id, ig_media_id")
-        .eq("status", "pending")
-        .eq("is_overridden", False)
-        .order("created_at", desc=False)
-        .limit(CLAIM_LOOKAHEAD)
-        .execute()
-    )
-    for row in candidates:
-        won = _rows(
-            client.table(TABLE)
-            .update({"status": "preparing"})
-            .eq("id", row["id"])
-            .eq("status", "pending")
-            .eq("is_overridden", False)
-            .execute()
-        )
-        if won:
-            return {**row, **won[0]}
+    """Oldest pending post, moved to 'preparing' by one conditional update (WHERE id = .. AND
+    status = 'pending' AND is_overridden = <as read>): only one worker can win it. Swapped-image
+    posts (is_overridden, with a source_frame_path) come first: an admin is waiting for them.
+    Overridden posts without a source_frame_path are never claimed. None if nothing to do."""
+    for overridden in (True, False):
+        query = client.table(TABLE).select(_CLAIM_COLUMNS).eq("status", "pending").eq("is_overridden", overridden)
+        if overridden:
+            query = query.not_.is_("source_frame_path", "null")
+        candidates = _rows(query.order("created_at", desc=False).limit(CLAIM_LOOKAHEAD).execute())
+        for row in candidates:
+            won = _rows(
+                client.table(TABLE)
+                .update({"status": "preparing"})
+                .eq("id", row["id"])
+                .eq("status", "pending")
+                .eq("is_overridden", overridden)
+                .execute()
+            )
+            if won:
+                return {**row, **won[0]}
     return None
 
 
@@ -194,7 +197,6 @@ def reset_stuck(client: Any, now: Optional[datetime] = None) -> tuple[int, int]:
         client.table(TABLE)
         .select("id, error")
         .eq("status", "preparing")
-        .eq("is_overridden", False)
         .lt("updated_at", cutoff)
         .execute()
     )
@@ -661,6 +663,8 @@ class PostPrep:
     # ------------------------------------------------------------ one post
     def process(self, post: dict) -> str:
         """Prepare one claimed post. Never raises: ends 'ready' or 'failed'. Returns the status."""
+        if post.get("is_overridden"):
+            return self.process_overridden(post)
         post_id, shop_id = str(post["id"]), str(post["shop_id"])
         token: Optional[str] = None
         candidates: list[Candidate] = []
@@ -723,6 +727,52 @@ class PostPrep:
         finally:
             candidates = []  # noqa: F841
             token = None
+
+    def process_overridden(self, post: dict) -> str:
+        """A post whose picture the admin swapped: draw the model image from the saved
+        source_frame_path only (same prompt, same cost logging, no credits). No Instagram read,
+        no download, no pick; source_frame_path and piece_type are never changed here."""
+        post_id, shop_id = str(post["id"]), str(post["shop_id"])
+        try:
+            frame_path = str(post.get("source_frame_path") or "").strip()
+            if not frame_path:
+                raise PrepError("swapped picture is missing")
+            try:
+                saved = self._db(lambda client: client.storage.from_(BUCKET).download(frame_path))
+            except Exception as exc:
+                raise PrepError(f"swapped picture could not be read ({type(exc).__name__})") from None
+            try:
+                frame = make_frame_jpeg(saved, None)
+            except Exception:
+                raise PrepError("swapped picture is not a readable picture") from None
+            piece_type = str(post.get("piece_type") or "other")
+            print(f"{LOG} post={post_id}: swapped picture, model image only ({piece_type})", flush=True)
+
+            model_path = f"{shop_id}/{post_id}/model.jpg"
+            self._generate_model_image(shop_id, frame, piece_type, model_path)
+            done = self._update(
+                post_id,
+                {
+                    "model_image_path": model_path,
+                    "status": "ready",
+                    "prepared_at": _utc_now().isoformat(),
+                    "error": None,
+                },
+            )
+            if not done:
+                print(f"{LOG} post={post_id} changed while preparing (re-queued or reset): result not marked ready", flush=True)
+                return "changed"
+            print(f"{LOG} post={post_id} ready (swapped picture, {piece_type})", flush=True)
+            return "ready"
+        except Exception as exc:
+            message = str(exc) if isinstance(exc, PrepError) else f"{type(exc).__name__}: {exc}"
+            error = safe_error(message)
+            print(f"{LOG} post={post_id} failed: {error}", flush=True)
+            try:
+                self._update(post_id, {"status": "failed", "error": error})
+            except Exception as mark_exc:
+                print(f"{LOG} post={post_id}: could not mark failed: {safe_error(mark_exc)}", flush=True)
+            return "failed"
 
     def _pick(self, shop_id: str, candidates: list[Candidate]) -> Pick:
         from google.genai import types

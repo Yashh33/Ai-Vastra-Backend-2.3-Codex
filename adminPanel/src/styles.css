@@ -1197,3 +1197,187 @@ input[type="file"] {
     padding: 1.25rem 1.25rem 3rem;
   }
 }
+
+/* --- Instagram tab ------------------------------------------------------ */
+
+.ig-switch {
+  gap: 0.6rem;
+}
+
+.ig-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.ig-switch-track {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--line-2);
+  transition: background 0.15s;
+  flex: none;
+}
+
+.ig-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--bg);
+  transition: transform 0.15s;
+}
+
+.ig-switch input:checked + .ig-switch-track {
+  background: var(--ink);
+}
+
+.ig-switch input:checked + .ig-switch-track::after {
+  transform: translateX(16px);
+}
+
+.ig-switch input:focus-visible + .ig-switch-track {
+  outline: 2px solid #a1a1aa;
+  outline-offset: 2px;
+}
+
+.ig-switch input:disabled + .ig-switch-track {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ig-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  min-height: 36px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  padding: 0.3rem 0.4rem;
+  background: var(--bg);
+}
+
+.ig-tags:focus-within {
+  outline: 2px solid #a1a1aa;
+  border-color: #a1a1aa;
+}
+
+.ig-tags input {
+  flex: 1;
+  min-width: 120px;
+  border: 0 !important;
+  outline: none !important;
+  min-height: 26px !important;
+  padding: 0.1rem 0.2rem !important;
+  font: inherit;
+  font-weight: 400;
+}
+
+.ig-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.05rem 0.25rem 0.05rem 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.ig-tag button {
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+  font-size: 0.95rem;
+  line-height: 1;
+  padding: 0 0.25rem;
+}
+
+.ig-tag button:hover {
+  color: var(--danger);
+}
+
+.ig-funnel th,
+.ig-funnel td {
+  white-space: nowrap;
+}
+
+.ig-post-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 1rem;
+}
+
+.ig-post-card {
+  gap: 0.6rem;
+}
+
+.ig-post-images {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.ig-img-slot {
+  margin: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.ig-img-box {
+  aspect-ratio: 3 / 4;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 0.4rem;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 0.8rem;
+  word-break: break-word;
+}
+
+.ig-img-box a {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ig-img-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.ig-caption {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ig-voucher-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px;
+  gap: 0.5rem;
+}
+
+.ig-date {
+  width: 150px;
+}
+
+.ig-opted-out td {
+  color: var(--ink-3);
+  background: var(--soft);
+}

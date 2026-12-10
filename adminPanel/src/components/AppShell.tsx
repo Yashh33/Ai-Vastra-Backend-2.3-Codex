@@ -56,6 +56,7 @@ export function AppShell() {
             <MenuLink to={`${base}/garments`} label="Garments" />
             <MenuLink to={`${base}/bulk-looks`} label="Bulk looks" />
             <MenuLink to={`${base}/settings`} label="Shop settings" />
+            <MenuLink to={`${base}/instagram`} label="Instagram" />
             <MenuLink to={`${base}/credits`} label="Credits" />
           </div>
         ) : null}

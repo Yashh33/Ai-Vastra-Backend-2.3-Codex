@@ -66,7 +66,16 @@ function formatDate(value: string | null) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
 }
 
-export function InstagramSection({ session, shopId }: { session: AdminSession; shopId: string }) {
+export function InstagramSection({
+  session,
+  shopId,
+  onStatus,
+}: {
+  session: AdminSession;
+  shopId: string;
+  /** Told whether the shop is connected, after each load / disconnect. */
+  onStatus?: (connected: boolean) => void;
+}) {
   const base = `/admin/shops/${encodeURIComponent(shopId)}/instagram`;
   const notice = useInstagramReturnNotice();
   const [status, setStatus] = useState<InstagramStatus | null>(null);
@@ -77,7 +86,9 @@ export function InstagramSection({ session, shopId }: { session: AdminSession; s
   async function load() {
     setLoading(true);
     try {
-      setStatus(await adminFetch<InstagramStatus>(session, base));
+      const next = await adminFetch<InstagramStatus>(session, base);
+      setStatus(next);
+      onStatus?.(next.connected);
     } catch (err) {
       setMessage(`Could not load Instagram status: ${errorMessage(err)}`);
     } finally {
@@ -108,7 +119,9 @@ export function InstagramSection({ session, shopId }: { session: AdminSession; s
     setBusy(true);
     setMessage("");
     try {
-      setStatus(await adminFetch<InstagramStatus>(session, `${base}/disconnect`, { method: "POST" }));
+      const next = await adminFetch<InstagramStatus>(session, `${base}/disconnect`, { method: "POST" });
+      setStatus(next);
+      onStatus?.(next.connected);
       setMessage("Instagram disconnected.");
     } catch (err) {
       setMessage(`Disconnect failed: ${errorMessage(err)}`);
@@ -119,7 +132,7 @@ export function InstagramSection({ session, shopId }: { session: AdminSession; s
 
   return (
     <section className="section">
-      <h2>Instagram</h2>
+      <h2>Connection</h2>
       <InstagramNoticeLine notice={notice} />
       {loading ? (
         <p className="tiny muted">Loading…</p>

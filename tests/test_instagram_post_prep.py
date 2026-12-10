@@ -139,10 +139,21 @@ class ClaimTests(DBTestCase):
         self.assertEqual(db.raced["id"], POST_A)  # the other worker won
         self.assertIsNone(mine)  # this one's conditional update found it no longer pending
 
-    def test_overridden_posts_are_skipped(self):
+    def test_overridden_posts_without_a_frame_are_skipped(self):
         self.db.tables[post_prep.TABLE] = [post_row(POST_A, is_overridden=True)]
         self.assertIsNone(post_prep.claim_next(self.db))
         self.assertEqual(self.posts()[POST_A]["status"], "pending")
+
+    def test_overridden_posts_with_a_frame_are_claimed_first(self):
+        self.db.tables[post_prep.TABLE] = [
+            post_row(POST_A, created="2026-12-10T09:00:00+00:00"),
+            post_row(POST_B, created="2026-12-10T11:00:00+00:00", is_overridden=True,
+                     source_frame_path=f"{SHOP}/{POST_B}/frame_custom_1.jpg"),
+        ]
+        first = post_prep.claim_next(self.db)
+        self.assertEqual((first["id"], first["is_overridden"]), (POST_B, True))
+        self.assertEqual(first["source_frame_path"], f"{SHOP}/{POST_B}/frame_custom_1.jpg")
+        self.assertEqual(post_prep.claim_next(self.db)["id"], POST_A)
 
     def test_only_pending_rows_are_claimed(self):
         self.db.tables[post_prep.TABLE] = [
@@ -168,13 +179,15 @@ class StuckResetTests(DBTestCase):
         self.assertEqual(post_prep.reset_stuck(self.db, NOW), (0, 1))
         self.assertEqual(self.posts()[POST_A]["status"], "failed")
 
-    def test_recent_preparing_and_overridden_rows_are_left_alone(self):
+    def test_recent_preparing_rows_are_left_alone_stuck_overridden_put_back(self):
+        frame = f"{SHOP}/{POST_B}/frame_custom_1.jpg"
         self.db.tables[post_prep.TABLE] = [
             post_row(POST_A, status="preparing", updated_at=self.old(5)),
-            post_row(POST_B, status="preparing", updated_at=self.old(60), is_overridden=True),
+            post_row(POST_B, status="preparing", updated_at=self.old(60), is_overridden=True, source_frame_path=frame),
         ]
-        self.assertEqual(post_prep.reset_stuck(self.db, NOW), (0, 0))
-        self.assertEqual({row["status"] for row in self.posts().values()}, {"preparing"})
+        self.assertEqual(post_prep.reset_stuck(self.db, NOW), (1, 0))
+        self.assertEqual(self.posts()[POST_A]["status"], "preparing")
+        self.assertEqual((self.posts()[POST_B]["status"], self.posts()[POST_B]["source_frame_path"]), ("pending", frame))
 
     def test_requeue_clears_the_stuck_note(self):
         self.db.tables[post_prep.TABLE] = [post_row(POST_A, status="failed", error=f"{post_prep.STUCK_MARK}: x")]
@@ -601,7 +614,9 @@ class RequeueEndpointTests(unittest.TestCase):
         self.db.tables[post_prep.TABLE] = [post_row(POST_A, status="failed", error="no clear jewellery image")]
         response = self.post(POST_A)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"id": POST_A, "status": "pending", "previous_status": "failed"})
+        self.assertEqual(
+            response.json(), {"id": POST_A, "status": "pending", "previous_status": "failed", "model_image_only": False}
+        )
         row = self.db.tables[post_prep.TABLE][0]
         self.assertEqual((row["status"], row["error"]), ("pending", None))
 
