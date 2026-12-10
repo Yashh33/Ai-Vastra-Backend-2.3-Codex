@@ -281,16 +281,23 @@ def handle_callback(
 
 
 CALLBACK_PATH = "/instagram/connect/callback"
+# Paths whose query string carries a secret: the callback's ?code=&state=, and the webhook
+# verification's ?hub.verify_token=.
+_HIDDEN_QUERY_PATHS = (CALLBACK_PATH, "/webhook/instagram")
 
 
 class _HideCallbackQuery(logging.Filter):
-    """uvicorn's access log prints the full request line: drop the callback's ?code=&state= from it."""
+    """uvicorn's access log prints the full request line: drop those paths' query strings from it."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         try:
             args = record.args
-            if isinstance(args, tuple) and len(args) >= 3 and str(args[2]).startswith(CALLBACK_PATH + "?"):
-                record.args = args[:2] + (CALLBACK_PATH + "?[hidden]",) + args[3:]
+            if isinstance(args, tuple) and len(args) >= 3:
+                path = str(args[2])
+                for hidden in _HIDDEN_QUERY_PATHS:
+                    if path.startswith(hidden + "?"):
+                        record.args = args[:2] + (hidden + "?[hidden]",) + args[3:]
+                        break
         except Exception:
             pass
         return True

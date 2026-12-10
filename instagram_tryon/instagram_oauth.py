@@ -298,6 +298,31 @@ def subscribe_webhooks(token: str, *, http=None) -> None:
         raise InstagramApiError("webhook subscribe", 200, "Meta answered success=false")
 
 
+def send_private_reply(ig_user_id: str, token: str, comment_id: str, message: dict, *, http=None) -> dict:
+    """Private reply (one DM) to the author of a comment: recipient {"comment_id": ...}."""
+    return _call(
+        "private reply",
+        "POST",
+        _graph_versioned(f"{ig_user_id}/messages"),
+        headers={"Authorization": f"Bearer {token}"},
+        json={"recipient": {"comment_id": comment_id}, "message": message},
+        secrets_in_call=(token,),
+        http=http,
+    )
+
+
+def reply_to_comment(comment_id: str, token: str, text: str, *, http=None) -> dict:
+    """Public reply under a comment."""
+    return _call(
+        "comment reply",
+        "POST",
+        _graph_versioned(f"{comment_id}/replies"),
+        params={"message": text, "access_token": token},
+        secrets_in_call=(token,),
+        http=http,
+    )
+
+
 def _int_or_none(value: Any) -> Optional[int]:
     try:
         return int(value)

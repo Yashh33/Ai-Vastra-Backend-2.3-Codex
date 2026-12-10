@@ -76,6 +76,13 @@ class Settings(BaseSettings):
     INSTAGRAM_GRAPH_VERSION: str = Field(default="v25.0")
     # Where the owner's browser goes back to after connecting (the admin panel's base URL).
     ADMIN_PANEL_URL: str = Field(default="")
+    # The word Meta sends when verifying GET /webhook/instagram. Empty = no comment DMs are sent.
+    INSTAGRAM_VERIFY_TOKEN: str = Field(default="")
+    # Public web app address; the comment DM links to TRYON_PUBLIC_BASE_URL + "/t/" + code.
+    # Empty = no comment DMs are sent (logged).
+    TRYON_PUBLIC_BASE_URL: str = Field(default="")
+    # "false" turns off the public "Check your DM" reply under the comment. Anything else = on.
+    IG_PUBLIC_COMMENT_REPLY: str = Field(default="true")
 
     model_config = SettingsConfigDict(
         env_file=".env",
