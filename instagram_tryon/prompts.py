@@ -67,3 +67,34 @@ MODEL_IMAGE_ALWAYS = (
     "Plain soft neutral background. Soft studio light. Photorealistic. "
     "No text, no watermark, no logo."
 )
+
+# ---------------------------------------------------------------- 3. the customer try-on
+
+# Public try-on page (/t/<code>), run by the backend: Image 1 = the customer's selfie, Image 2 =
+# the post's chosen jewellery picture (instagram_posts.source_frame_path).
+TRYON_IMAGE_ORDER = (
+    "The first image is the customer's selfie (the person). "
+    "The second image is the jewellery reference."
+)
+
+TRYON_BASE = (
+    "Put EXACTLY the jewellery piece from the reference image on the person in the selfie. "
+    "Keep the person's face, skin tone, hair, expression and identity exactly the same. "
+    "Do not change the jewellery design in any way: same shape, same number and arrangement of "
+    "stones, same colours, same metal colour and finish, realistic size for this person. "
+    "Do not add or remove any element or any other jewellery. "
+    "Photorealistic, natural light matching the selfie, no text, no watermark."
+)
+
+# Where the piece goes, per piece type. Unknown types use "other".
+TRYON_PLACEMENT = {
+    "earrings": "Place the earrings on both ears; move the hair behind the ears if needed so both are visible.",
+    "necklace": "Place the necklace around the neck, resting naturally on the collarbone.",
+    "set": "Place the necklace around the neck, resting naturally on the collarbone.",
+    "ring": (
+        "Place the ring on the ring finger if a hand is visible; otherwise show a natural close crop "
+        "with the ring on the ring finger."
+    ),
+    "bangle": "Place the bangle on the wrist if a wrist is visible.",
+    "other": "Place the piece in the most natural way for this kind of jewellery.",
+}

@@ -90,6 +90,9 @@ class Settings(BaseSettings):
     # Worker only: no new post is started while the worker uses more memory than this (MB).
     # Blank = the same limit as PICTURE_BACKFILL_MAX_MEMORY_MB.
     IG_POST_PREP_MAX_MEMORY_MB: str = Field(default="")
+    # Backend only: extra browser origins allowed by CORS, comma-separated (e.g. the public web
+    # app that serves /t/<code>: "https://try.example.com"). Added to the built-in list in main.py.
+    EXTRA_CORS_ORIGINS: str = Field(default="")
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -26,6 +26,8 @@ from instagram_tryon.connect_api import public_router as instagram_public_router
 from instagram_tryon.connect_api import install_access_log_redaction as install_instagram_access_log_redaction
 from instagram_tryon.webhook_api import router as instagram_webhook_router
 from instagram_tryon.posts_admin_api import router as instagram_posts_admin_router
+from instagram_tryon.public_api import router as instagram_tryon_public_router
+from instagram_tryon import tryon_job as instagram_tryon_job
 from payments_api import router as payments_router
 from prompt_library_api import router as prompt_library_router
 import queue_health
@@ -46,18 +48,32 @@ app = FastAPI(title="Ai Vastra Backend")
 app.add_middleware(AttemptLogMiddleware)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
+_CORS_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://192.168.1.9:5173",
+    "http://192.168.1.7:5173",
+    "https://ai-vastra-reactjs-demo-2-2-codex.onrender.com",
+    "https://screen.mytryonai.in",
+    "http://localhost:5174",
+    "http://127.0.0.1:5174",
+]
+
+
+def extra_cors_origins(value: str | None) -> list[str]:
+    """EXTRA_CORS_ORIGINS: comma-separated origins (e.g. the public web app serving /t/<code>)."""
+    origins = []
+    for item in str(value or "").split(","):
+        origin = item.strip().rstrip("/")
+        if origin and origin != "*" and origin not in origins:
+            origins.append(origin)
+    return origins
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://192.168.1.9:5173",
-        "http://192.168.1.7:5173",
-        "https://ai-vastra-reactjs-demo-2-2-codex.onrender.com",
-        "https://screen.mytryonai.in",
-        "http://localhost:5174",
-        "http://127.0.0.1:5174",
-    ],
+    allow_origins=_CORS_ORIGINS
+    + [o for o in extra_cors_origins(get_settings().EXTRA_CORS_ORIGINS) if o not in _CORS_ORIGINS],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -113,6 +129,7 @@ app.include_router(instagram_admin_router)
 app.include_router(instagram_public_router)
 app.include_router(instagram_webhook_router)
 app.include_router(instagram_posts_admin_router)
+app.include_router(instagram_tryon_public_router)  # public /ig-tryon/* for the /t/<code> page
 install_instagram_access_log_redaction()  # the callback's one-time code never reaches the access log
 
 
@@ -120,6 +137,12 @@ install_instagram_access_log_redaction()  # the callback's one-time code never r
 def _flush_attempt_log() -> None:
     # Don't lose queued attempt-log writes on a deploy/restart.
     flush_attempt_log(timeout=5.0)
+
+
+@app.on_event("startup")
+def _start_ig_tryon_stuck_sweep() -> None:
+    # On Render only: fails + refunds Instagram try-ons left 'generating' by a restart.
+    instagram_tryon_job.start_stuck_sweeper()
 
 
 @app.on_event("startup")

@@ -254,8 +254,11 @@ def _call_gemini_tryon(
     *,
     model_id: str,
     ai_info: Optional[dict] = None,
+    image_size: Optional[str] = None,
 ) -> TryOnResponse:
+    """image_size: None = GEMINI_IMAGE_SIZE (every web try-on); Instagram try-on passes "1K"."""
     settings = get_settings()
+    image_size = image_size or settings.GEMINI_IMAGE_SIZE
     client = _get_gemini_client()
 
     contents_parts: list = [prompt]
@@ -266,7 +269,7 @@ def _call_gemini_tryon(
 
     if ai_info is not None:
         ai_info.update(
-            ai_started_at=attempt_log.utc_now(), model_id=model_id, image_size=settings.GEMINI_IMAGE_SIZE
+            ai_started_at=attempt_log.utc_now(), model_id=model_id, image_size=image_size
         )
     response = None
     try:
@@ -278,7 +281,7 @@ def _call_gemini_tryon(
                 contents=contents_parts,
                 config=types.GenerateContentConfig(
                     response_modalities=["IMAGE", "TEXT"],
-                    image_config=types.ImageConfig(image_size=settings.GEMINI_IMAGE_SIZE),
+                    image_config=types.ImageConfig(image_size=image_size),
                 ),
             ),
             retry_on_timeout=False,

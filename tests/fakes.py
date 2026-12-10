@@ -223,6 +223,11 @@ class _Bucket:
 
     update = upload
 
+    def create_signed_url(self, path, expires_in, options=None):
+        self._check("sign")
+        self.db.signed.append((self.bucket, path, expires_in))
+        return {"signedURL": f"/storage/v1/object/sign/{self.bucket}/{path}?token=fake&expires_in={expires_in}"}
+
     def copy(self, from_path, to_path):
         self._check("copy")
         self.db.files[(self.bucket, to_path)] = self.db.files[(self.bucket, from_path)]
@@ -254,6 +259,7 @@ class FakeSupabase:
         self.fail: dict[tuple[str, str], Any] = {}
         self.storage_fail: dict[tuple[str, str], Any] = {}
         self.files: dict[tuple[str, str], bytes] = {}
+        self.signed: list[tuple[str, str, int]] = []
         self.rpc_handlers: dict[str, Callable[[dict], list]] = {}
         self.unique = {"generation_attempts": ("request_id",)}
         self.missing_columns: dict[str, tuple[str, ...]] = {}
