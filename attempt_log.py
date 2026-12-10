@@ -78,7 +78,7 @@ def valid_uuid(value: Optional[str]) -> Optional[str]:
 _SECRET_SETTING_NAMES = (
     "GEMINI_API_KEY", "SUPABASE_SERVICE_ROLE_KEY", "FAL_KEY", "WHATSAPP_ACCESS_TOKEN",
     "WHATSAPP_VERIFY_TOKEN", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET",
-    "ADMIN_PANEL_SECRET",
+    "ADMIN_PANEL_SECRET", "INSTAGRAM_APP_SECRET",
 )
 _SCRUB_PATTERNS = [
     (re.compile(r"(?i)(authorization\s*[:=]\s*)(bearer|key|basic)?\s*[^\s,;\"']+"), r"\1[redacted]"),

@@ -66,6 +66,17 @@ class Settings(BaseSettings):
     # fal.ai (SAM 3 segmentation). Never log or return this.
     FAL_KEY: str = Field(default="")
 
+    # Instagram try-on: Meta "Instagram API with Instagram Login" (graph.instagram.com).
+    # Empty = the admin "Connect Instagram" flow answers with a clear "not configured" message.
+    INSTAGRAM_APP_ID: str = Field(default="")
+    # Secret: never log it, never return it. Also signs the connect "state" value.
+    INSTAGRAM_APP_SECRET: str = Field(default="")
+    # https://<live backend URL>/instagram/connect/callback (must match the Meta app exactly)
+    INSTAGRAM_REDIRECT_URI: str = Field(default="")
+    INSTAGRAM_GRAPH_VERSION: str = Field(default="v25.0")
+    # Where the owner's browser goes back to after connecting (the admin panel's base URL).
+    ADMIN_PANEL_URL: str = Field(default="")
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

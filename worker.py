@@ -27,6 +27,7 @@ import worker_housekeeping
 from config import get_settings
 from image_models import pick_image_model, read_shop_image_model, warn_read_failed
 from image_thumbs import immutable_upload_options, look_thumbnail_path, store_look_view_copy_best_effort
+from instagram_tryon import token_renewal
 
 _MAX_INPUT_IMAGE_DIMENSION = 1536
 _THUMB_MAX_WIDTH = 400
@@ -770,7 +771,8 @@ def run_attempt_log_housekeeping(state: dict, active_ids: Optional[set] = None) 
       try-ons whose refund did not happen;
     - hourly: delete expired try-on result copies, expired 24-hour shop try-on results and
       expired pushed customer try-ons;
-    - daily: delete log rows older than 90 days (rows only, never images)."""
+    - daily: delete log rows older than 90 days (rows only, never images);
+    - every 6 hours: renew Instagram tokens that expire within 10 days (background thread)."""
     now = time.monotonic()
     try:
         if now - state.get("last_sweep", float("-inf")) >= _SWEEP_EVERY_SECONDS:
@@ -829,6 +831,15 @@ def run_attempt_log_housekeeping(state: dict, active_ids: Optional[set] = None) 
     except Exception as exc:
         print(f"[worker] pushed try-on cleanup failed: {short_error_message(exc)}")
 
+    # Instagram token renewal: at most every 6 hours, on its own thread (get_supabase is per
+    # thread, so it uses its own client). Never blocks this loop or any job.
+    # Switched on by main() only (state["ig_token_renewal"]), so tests never start the thread.
+    try:
+        if state.get("ig_token_renewal"):
+            token_renewal.maybe_start(state, get_supabase, now)
+    except Exception as exc:
+        print(f"[worker] Instagram token renewal not started: {short_error_message(exc)}")
+
 
 _RENDER_ENV_NAMES = ("RENDER", "RENDER_SERVICE_ID", "RENDER_INSTANCE_ID")
 _NOT_RENDER_MESSAGE = (
@@ -881,7 +892,7 @@ def main() -> None:
     gemini_client = genai.Client(api_key=settings.GEMINI_API_KEY, http_options=ai_call.http_options())
     # Worker log writes are synchronous (durable before the next job), on each thread's own client.
     attempt_log.configure(client_factory=get_supabase, sync=True)
-    housekeeping_state: dict = {}
+    housekeeping_state: dict = {"ig_token_renewal": True}
 
     print("[worker] started")
     print(f"[worker] poll interval: {settings.WORKER_POLL_INTERVAL_SECONDS}s")

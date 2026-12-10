@@ -8,6 +8,7 @@ import { shopStatusLabel, useCurrentShop } from "../lib/currentShop";
 import { imageModelShortLabel } from "../lib/imageModels";
 import { errorMessage } from "../lib/promptLibrary";
 import type { AdminCreateShopResponse, AdminShopRow } from "../lib/types";
+import { InstagramNoticeLine, useInstagramReturnNotice } from "./shop/InstagramSection";
 
 function formatPhone(raw: string | null | undefined): string {
   if (!raw) return "";
@@ -28,6 +29,7 @@ export function ShopsPage() {
   const { session } = useAdminAuth();
   const { clear } = useCurrentShop();
   const navigate = useNavigate();
+  const instagramNotice = useInstagramReturnNotice();
 
   const [shops, setShops] = useState<AdminShopRow[]>([]);
   const [searchText, setSearchText] = useState("");
@@ -136,6 +138,7 @@ export function ShopsPage() {
         </div>
       </header>
 
+      <InstagramNoticeLine notice={instagramNotice} />
       {statusText ? <p className="notice">{statusText}</p> : null}
       {errorText ? <p className="error-text">{errorText}</p> : null}
 

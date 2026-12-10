@@ -7,6 +7,7 @@ import { useCurrentShop } from "../../lib/currentShop";
 import { IMAGE_MODEL_OPTIONS, imageModelLabel } from "../../lib/imageModels";
 import { errorMessage } from "../../lib/promptLibrary";
 import type { AdminShopRow } from "../../lib/types";
+import { InstagramSection } from "./InstagramSection";
 import { useShopScreen } from "./ShopLayout";
 
 // Same rule as the backend (admin_api._SCREEN_SLUG_RE).
@@ -369,6 +370,8 @@ export function ShopSettingsPage() {
           <p className="tiny muted">Enter this on the TV app's setup screen.</p>
           {slugStatus ? <p className="tiny muted">{slugStatus}</p> : null}
         </section>
+
+        <InstagramSection session={session} shopId={shopId} />
 
         <section className="section">
           <h2>AI model</h2>

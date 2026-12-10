@@ -21,6 +21,9 @@ from folders_api import router as folders_router
 from garment_types_api import router as garment_types_router
 from generations_api import router as generations_router
 from images_api import router as images_router
+from instagram_tryon.connect_api import admin_router as instagram_admin_router
+from instagram_tryon.connect_api import public_router as instagram_public_router
+from instagram_tryon.connect_api import install_access_log_redaction as install_instagram_access_log_redaction
 from payments_api import router as payments_router
 from prompt_library_api import router as prompt_library_router
 import queue_health
@@ -104,6 +107,9 @@ app.include_router(whatsapp_router)
 app.include_router(payments_router)
 app.include_router(segment_router)
 app.include_router(attempt_logs_router)
+app.include_router(instagram_admin_router)
+app.include_router(instagram_public_router)
+install_instagram_access_log_redaction()  # the callback's one-time code never reaches the access log
 
 
 @app.on_event("shutdown")
