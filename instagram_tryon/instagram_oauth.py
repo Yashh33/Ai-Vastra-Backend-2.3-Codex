@@ -323,6 +323,29 @@ def reply_to_comment(comment_id: str, token: str, text: str, *, http=None) -> di
     )
 
 
+MEDIA_FIELDS = (
+    "id,media_type,media_url,thumbnail_url,permalink,caption,media_product_type,"
+    "children{media_type,media_url,thumbnail_url}"
+)
+
+
+def read_media(media_id: str, token: str, *, http=None) -> dict:
+    """One post of the shop's own account: type, picture / video links, permalink, caption and,
+    for a carousel, its children. The token goes in a header, never in the URL."""
+    media_id = str(media_id or "").strip()
+    if not media_id.isdigit():
+        raise InstagramApiError("media read", None, "invalid media id")
+    return _call(
+        "media read",
+        "GET",
+        _graph_versioned(media_id),
+        headers={"Authorization": f"Bearer {token}"},
+        params={"fields": MEDIA_FIELDS},
+        secrets_in_call=(token,),
+        http=http,
+    )
+
+
 def _int_or_none(value: Any) -> Optional[int]:
     try:
         return int(value)

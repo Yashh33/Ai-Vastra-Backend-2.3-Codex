@@ -25,7 +25,8 @@ from config import GEMINI_PRICES_USD_PER_1M, USD_TO_INR, get_settings
 
 TABLE = "generation_attempts"
 
-ATTEMPT_TYPES = frozenset({"look", "tryon", "look_tryon"})
+# ig_*: worker-only AI calls that prepare an Instagram post (never charged to the shop).
+ATTEMPT_TYPES = frozenset({"look", "tryon", "look_tryon", "ig_frame_pick", "ig_model_image"})
 OPEN_STATUSES = ("started", "running")
 FINAL_STATUSES = frozenset({"succeeded", "failed", "timed_out"})
 FAILED_STEPS = frozenset(

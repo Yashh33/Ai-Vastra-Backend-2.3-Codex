@@ -83,6 +83,13 @@ class Settings(BaseSettings):
     TRYON_PUBLIC_BASE_URL: str = Field(default="")
     # "false" turns off the public "Check your DM" reply under the comment. Anything else = on.
     IG_PUBLIC_COMMENT_REPLY: str = Field(default="true")
+    # Worker only: cheap Gemini text+vision model that picks the best picture of an Instagram post.
+    IG_FRAME_PICK_MODEL_ID: str = Field(default="gemini-3.1-flash-lite")
+    # Worker only: "false" switches off preparing Instagram posts. Unset or anything else = on.
+    IG_POST_PREP_ENABLED: str = Field(default="true")
+    # Worker only: no new post is started while the worker uses more memory than this (MB).
+    # Blank = the same limit as PICTURE_BACKFILL_MAX_MEMORY_MB.
+    IG_POST_PREP_MAX_MEMORY_MB: str = Field(default="")
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -118,6 +125,8 @@ GEMINI_PRICES_USD_PER_1M: dict[str, GeminiPrice] = {
     "gemini-nano-banana-2.1": GeminiPrice(input=1.50, image_output=30.00, text_output=7.50),
     "gemini-3.1-flash-image-preview": GeminiPrice(input=0.50, image_output=60.00, text_output=3.00),
     "gemini-3.1-flash-image": GeminiPrice(input=0.50, image_output=60.00, text_output=3.00),
+    # Text-only model (Instagram picture pick): any output is text, so both output rates match.
+    "gemini-3.1-flash-lite": GeminiPrice(input=0.25, image_output=1.50, text_output=1.50),
 }
 USD_TO_INR = 84.0
 

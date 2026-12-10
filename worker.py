@@ -27,7 +27,7 @@ import worker_housekeeping
 from config import get_settings
 from image_models import pick_image_model, read_shop_image_model, warn_read_failed
 from image_thumbs import immutable_upload_options, look_thumbnail_path, store_look_view_copy_best_effort
-from instagram_tryon import token_renewal
+from instagram_tryon import post_prep, token_renewal
 
 _MAX_INPUT_IMAGE_DIMENSION = 1536
 _THUMB_MAX_WIDTH = 400
@@ -915,6 +915,24 @@ def main() -> None:
         )
     else:
         print("[worker] picture backfill disabled (PICTURE_BACKFILL_ENABLED=false)")
+
+    # Instagram posts (pick the best picture, draw the piece on a model): its own thread, its own
+    # client (get_supabase is per thread), one post at a time. Starts nothing while all job slots
+    # are busy or the worker is above its memory limit, so it never delays or breaks a look.
+    if post_prep.enabled(settings.IG_POST_PREP_ENABLED):
+        post_prep.start_in_background(
+            client_factory=get_supabase,
+            with_retry=call_with_retry,
+            gemini=gemini_client,
+            generate_image=call_gemini_image_generation,
+            jobs_in_flight=lambda: len(in_flight),
+            busy_at=_MAX_CONCURRENT_JOBS,
+            max_memory=post_prep.max_memory_mb(
+                settings.IG_POST_PREP_MAX_MEMORY_MB, settings.PICTURE_BACKFILL_MAX_MEMORY_MB
+            ),
+        )
+    else:
+        print("[worker] Instagram post preparation disabled (IG_POST_PREP_ENABLED=false)")
 
     try:
         while True:

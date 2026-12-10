@@ -25,6 +25,7 @@ from instagram_tryon.connect_api import admin_router as instagram_admin_router
 from instagram_tryon.connect_api import public_router as instagram_public_router
 from instagram_tryon.connect_api import install_access_log_redaction as install_instagram_access_log_redaction
 from instagram_tryon.webhook_api import router as instagram_webhook_router
+from instagram_tryon.posts_admin_api import router as instagram_posts_admin_router
 from payments_api import router as payments_router
 from prompt_library_api import router as prompt_library_router
 import queue_health
@@ -111,6 +112,7 @@ app.include_router(attempt_logs_router)
 app.include_router(instagram_admin_router)
 app.include_router(instagram_public_router)
 app.include_router(instagram_webhook_router)
+app.include_router(instagram_posts_admin_router)
 install_instagram_access_log_redaction()  # the callback's one-time code never reaches the access log
 
 
