@@ -51,7 +51,7 @@ If `git merge main` reports a conflict, stop: run `git merge --abort`, then
       If it lists `missing` names, add those variables in Render and redeploy.
 - [ ] Open the app and generate one look in the **demo shop**.
 - [ ] Check the TV screen loads.
-- [ ] Send `menu` on WhatsApp from **your own** number and check the reply.
+- [ ] Send the word HELLO on WhatsApp to the MyTryonAI number from **your own** phone and check you get the try-on help reply.
 
 ## 6. If something is broken
 - [ ] Render → each service → **Events** → find the previous successful deploy → **Rollback**.

@@ -46,6 +46,13 @@ class Settings(BaseSettings):
     # "false" turns the WhatsApp completion watcher off (always do this locally:
     # the local database is the live one). Unset or anything else = on.
     WHATSAPP_WATCHER_ENABLED: str = Field(default="true")
+    # The old WhatsApp bot (menu flow + completion watcher) is retired. Only "true" turns it
+    # back on; unset or anything else = the number serves Instagram try-on (instagram_tryon/).
+    WHATSAPP_OLD_BOT_ENABLED: str = Field(default="false")
+    # Approved WhatsApp template that carries a try-on result (image header, shop name in the
+    # body, quick replies "Show details" and "Try another piece").
+    WHATSAPP_TRYON_TEMPLATE_NAME: str = Field(default="tryon_result")
+    WHATSAPP_TRYON_TEMPLATE_LANG: str = Field(default="en")
 
     # Shop that holds the fixed-garment-menu master templates (one
     # hero_folders row + one hero_images row per garment type).

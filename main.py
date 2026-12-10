@@ -114,7 +114,23 @@ def _flush_attempt_log() -> None:
 
 @app.on_event("startup")
 async def _start_whatsapp_completion_watcher() -> None:
-    start_completion_watcher()
+    # The old bot's completion watcher runs only if the old bot is switched back on
+    # (WHATSAPP_OLD_BOT_ENABLED=true) AND the watcher is not switched off.
+    settings = get_settings()
+    watcher_off = (settings.WHATSAPP_WATCHER_ENABLED or "").strip().lower() == "false"
+    old_bot_on = (settings.WHATSAPP_OLD_BOT_ENABLED or "").strip().lower() == "true"
+    mode = (
+        "OLD bot (WHATSAPP_OLD_BOT_ENABLED=true)"
+        if old_bot_on
+        else "Instagram try-on (old bot retired, watcher not started)"
+    )
+    if watcher_off:
+        print(f"WhatsApp mode: {mode}; WhatsApp watcher disabled (WHATSAPP_WATCHER_ENABLED=false)")
+    elif old_bot_on:
+        print(f"WhatsApp mode: {mode}; starting the old completion watcher")
+        start_completion_watcher()
+    else:
+        print(f"WhatsApp mode: {mode}")
 
 
 @app.get("/health")

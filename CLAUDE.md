@@ -67,7 +67,12 @@ Supabase objects directly:
 - The Meta webhook always points at the live backend URL. Never change webhook settings or
   point them at a local URL.
 - Never send WhatsApp messages to real customers while testing.
-- The keyword `menu` is reserved (garment-types menu). Never reuse it.
+- The old WhatsApp bot (`whatsapp_state.py`, `whatsapp_watcher.py`, the `menu` flow) is retired.
+  It is kept only behind `WHATSAPP_OLD_BOT_ENABLED=true` (default off). Don't delete its files.
+  The `menu` keyword rule no longer applies.
+- The same number (`WHATSAPP_PHONE_NUMBER_ID`) and webhook (`/webhook/whatsapp`) now serve
+  Instagram try-on. New code for it lives in `instagram_tryon/` and must never import
+  `whatsapp_state` or `whatsapp_watcher`.
 
 ## Safety rules
 - `FAL_KEY` and service-role keys stay backend-only. Never send them to a frontend.

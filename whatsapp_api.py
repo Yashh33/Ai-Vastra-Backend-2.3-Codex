@@ -2,6 +2,7 @@ from fastapi import APIRouter, BackgroundTasks, Query, Request
 from fastapi.responses import PlainTextResponse
 
 from config import get_settings
+from instagram_tryon.whatsapp import handle_webhook_body as handle_tryon_webhook
 from whatsapp_state import handle_incoming
 from whatsapp_transport import parse_webhook_payload
 
@@ -29,7 +30,20 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
     return {"status": "ok"}
 
 
+def old_bot_enabled() -> bool:
+    """The old menu bot is retired: only WHATSAPP_OLD_BOT_ENABLED=true brings it back."""
+    return (get_settings().WHATSAPP_OLD_BOT_ENABLED or "").strip().lower() == "true"
+
+
 def process_webhook_events(body: dict) -> None:
+    if not old_bot_enabled():
+        # The number now serves Instagram try-on. That handler never raises.
+        try:
+            handle_tryon_webhook(body)
+        except Exception as exc:
+            print(f"[whatsapp] try-on handler failed error={type(exc).__name__}")
+        return
+
     try:
         events = parse_webhook_payload(body)
     except Exception as exc:
