@@ -97,6 +97,10 @@ class Settings(BaseSettings):
     # Backend only: extra browser origins allowed by CORS, comma-separated (e.g. the public web
     # app that serves /t/<code>: "https://try.example.com"). Added to the built-in list in main.py.
     EXTRA_CORS_ORIGINS: str = Field(default="")
+    # Backend only: comma-separated phone numbers (e.g. +919099282473, the owner's own number for
+    # testing) that skip the per-phone daily try-on limit on /t/<code>. Credits are still charged
+    # and the shop's own daily limit still applies. Never logged in full.
+    TRYON_LIMIT_EXEMPT_PHONES: str = Field(default="")
 
     model_config = SettingsConfigDict(
         env_file=".env",

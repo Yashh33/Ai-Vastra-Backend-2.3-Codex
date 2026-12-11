@@ -493,17 +493,54 @@ def _check_ready_for_submit(client: Any, found: dict) -> None:
         raise UNAVAILABLE()
 
 
+def limit_exempt_phones(raw: Any = None) -> frozenset[str]:
+    """TRYON_LIMIT_EXEMPT_PHONES: comma-separated numbers, each normalised like a stored lead
+    phone ('91XXXXXXXXXX'), so '+919099282473', '919099282473' and '9099282473' all match.
+    Spaces trimmed; empty or unreadable entries ignored."""
+    text = get_settings().TRYON_LIMIT_EXEMPT_PHONES if raw is None else raw
+    numbers = (normalize_phone(entry) for entry in str(text or "").split(",") if entry.strip())
+    return frozenset(number for number in numbers if number)
+
+
 def _check_phone_limit(client: Any, shop_id: str, phone: str) -> None:
-    result = retry_once(
-        lambda: client.table("tryon_leads")
-        .select("id", count="exact")
-        .eq("shop_id", shop_id)
-        .eq("phone_number", phone)
-        .gte("consented_at", _today_start_utc())
-        .execute()
+    """At most MAX_TRYONS_PER_PHONE_PER_DAY try-ons per phone per shop per India day. Not counted:
+    leads whose WhatsApp delivery failed, and leads whose session ended 'failed' (refunded).
+    Numbers in TRYON_LIMIT_EXEMPT_PHONES skip this check (credits are still charged)."""
+    if phone in limit_exempt_phones():
+        print(f"{LOG} per-phone daily limit skipped for {mask_phone(phone)} (exempt number)", flush=True)
+        return
+    leads = _rows(
+        retry_once(
+            lambda: client.table("tryon_leads")
+            .select("id, session_id, whatsapp_status")
+            .eq("shop_id", shop_id)
+            .eq("phone_number", phone)
+            .gte("consented_at", _today_start_utc())
+            .execute()
+        )
     )
-    count = getattr(result, "count", None)
-    if (int(count) if count is not None else len(_rows(result))) >= MAX_TRYONS_PER_PHONE_PER_DAY:
+    # Filtered here, not in the query: "whatsapp_status != 'failed'" in SQL would also drop the
+    # NULLs (no status yet), which must count.
+    counted = [lead for lead in leads if _clean(lead.get("whatsapp_status")).lower() != "failed"]
+    if len(counted) < MAX_TRYONS_PER_PHONE_PER_DAY:
+        return
+    session_ids = sorted({str(lead["session_id"]) for lead in counted if lead.get("session_id")})
+    failed: set[str] = set()
+    if session_ids:
+        failed = {
+            str(row.get("id"))
+            for row in _rows(
+                retry_once(
+                    lambda: client.table(sessions.TABLE)
+                    .select("id")
+                    .in_("id", session_ids)
+                    .eq("status", "failed")
+                    .execute()
+                )
+            )
+        }
+    counted = [lead for lead in counted if str(lead.get("session_id") or "") not in failed]
+    if len(counted) >= MAX_TRYONS_PER_PHONE_PER_DAY:
         raise DAILY_LIMIT()
 
 

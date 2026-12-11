@@ -20,6 +20,7 @@ from PIL import Image
 
 import attempt_log
 import supabase_client
+from config import get_settings
 import tryon_api
 import whatsapp_transport
 from instagram_tryon import public_api, tryon_job
@@ -458,6 +459,71 @@ class SubmitTests(PublicApiTestCase):
         leads[0].update(consented_at=iso(now()), phone_number="919999900000")
         leads[1].update(consented_at=iso(now()), shop_id="other-shop")
         self.assertEqual(self.submit().status_code, 202)
+
+    def three_leads_today(self) -> list[dict]:
+        leads = self.db.tables["tryon_leads"]
+        for i in range(3):
+            leads.append({"id": f"l{i}", "shop_id": SHOP, "session_id": f"s{i}", "phone_number": PHONE,
+                          "consented_at": iso(now()), "whatsapp_status": "delivered" if i else None})
+        return leads
+
+    def assert_limited(self):
+        response = self.submit()
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(
+            response.json(),
+            {"detail": "You've reached today's limit of 3 try-ons. Please try again tomorrow.", "error_code": "daily_limit"},
+        )
+        self.assertEqual(self.ledger("web_tryon"), [])
+
+    def test_non_exempt_number_still_blocked_at_three(self):
+        self.ready_session()
+        leads = self.three_leads_today()
+        # Other sessions that did not fail (sent / generating) still count.
+        self.db.tables["ig_tryon_sessions"] += [
+            {"id": "s1", "code": "AAAAAAA1", "shop_id": SHOP, "status": "sent"},
+            {"id": "s2", "code": "AAAAAAA2", "shop_id": SHOP, "status": "generating"},
+        ]
+        with mock.patch.object(get_settings(), "TRYON_LIMIT_EXEMPT_PHONES", "+919000000001, 919000000002"):
+            self.assert_limited()
+        leads[0]["whatsapp_status"] = "read"
+        self.assert_limited()
+
+    def test_failed_whatsapp_delivery_is_not_counted(self):
+        self.ready_session()
+        leads = self.three_leads_today()
+        leads[2]["whatsapp_status"] = "failed"
+        self.assertEqual(self.submit().status_code, 202)
+
+    def test_failed_session_is_not_counted(self):
+        self.ready_session()
+        self.three_leads_today()
+        self.db.tables["ig_tryon_sessions"].append(
+            {"id": "s1", "code": "AAAAAAA1", "shop_id": SHOP, "status": "failed", "error": "generation_failed"}
+        )
+        self.assertEqual(self.submit().status_code, 202)
+
+    def test_exempt_number_skips_the_per_phone_limit(self):
+        self.ready_session()
+        self.three_leads_today()
+        exempt = f" , +91{PHONE_LOCAL} ,, not-a-number "
+        with captured() as out, mock.patch.object(get_settings(), "TRYON_LIMIT_EXEMPT_PHONES", exempt):
+            response = self.submit()
+        self.assertEqual(response.status_code, 202, response.text)
+        # Credits charged as usual; the full number is never logged.
+        self.assertEqual(len(self.ledger("web_tryon")), 1)
+        self.assertNotIn(PHONE_LOCAL, out.getvalue())
+        self.assertIn("****3210", out.getvalue())
+
+    def test_exempt_list_parsing(self):
+        self.assertEqual(public_api.limit_exempt_phones(""), frozenset())
+        self.assertEqual(public_api.limit_exempt_phones(" , ,"), frozenset())
+        self.assertEqual(
+            public_api.limit_exempt_phones(" +919099282473 ,919876543210,9123456789, junk ,"),
+            frozenset({"919099282473", "919876543210", "919123456789"}),
+        )
+        with mock.patch.object(get_settings(), "TRYON_LIMIT_EXEMPT_PHONES", ""):
+            self.assertEqual(public_api.limit_exempt_phones(), frozenset())
 
     def test_file_checks(self):
         self.ready_session()
