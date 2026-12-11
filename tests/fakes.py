@@ -119,7 +119,8 @@ class _Query:
         self.filters.append(lambda row: row.get(column) is not None and _as_time(row.get(column)) >= _as_time(value))
         return self
 
-    def order(self, column, desc=False):
+    def order(self, column, desc=False, nullsfirst=None, **_kwargs):
+        # Nulls sort as "" here: last when descending (= nullsfirst=False), first when ascending.
         self._orders.append((column, desc))
         return self
 

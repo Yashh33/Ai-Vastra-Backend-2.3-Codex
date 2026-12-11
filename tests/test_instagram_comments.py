@@ -30,6 +30,13 @@ TOKEN = "IGAAshopFAKEtoken0123456789abcdefghijklmn"
 BASE_URL = "https://tryon.example.test"
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)  # 17:30 in India
 KEYWORDS = ["try", "price", "rate", "details", "bhav", "kitna"]
+LIVE_POST = "33333333-3333-4333-8333-333333333333"
+
+
+def live_post_row():
+    """A live post (the shop's piece photo is set): comments on it get the DM at once, as before."""
+    return {"id": LIVE_POST, "shop_id": SHOP, "ig_media_id": "m-1", "media_type": "REELS", "status": "ready",
+            "source_frame_path": f"{SHOP}/{LIVE_POST}/piece.jpg", "piece_type": "unknown"}
 
 
 def settings_patches(**overrides):
@@ -114,6 +121,7 @@ class _Base(unittest.TestCase):
             "id": "acc-1", "shop_id": SHOP, "ig_user_id": IG_USER, "ig_username": "demo_jewels",
             "access_token": TOKEN, "disconnected_at": None,
         }]
+        self.db.tables["instagram_posts"] = [live_post_row()]
         self.out = io.StringIO()
 
     def shop(self):
@@ -253,10 +261,8 @@ class CommentHandlerTests(_Base):
         self.assertTrue(sessions.valid_code(session["code"]))
         self.assertEqual((session["shop_id"], session["ig_comment_id"]), (SHOP, "c-1"))
         self.assertEqual((session["ig_commenter_id"], session["ig_username"]), (COMMENTER, "riya_k"))
-        [post] = self.posts()
-        self.assertEqual(session["post_id"], post["id"])
-        self.assertEqual((post["shop_id"], post["ig_media_id"], post["media_type"], post["status"]),
-                         (SHOP, "m-1", "REELS", "pending"))
+        self.assertEqual(self.posts(), [live_post_row()])  # the live post is never changed
+        self.assertEqual(session["post_id"], LIVE_POST)
 
         [(method, url, kwargs)] = meta.dm_calls()
         self.assertEqual((method, url), ("POST", f"https://graph.instagram.com/v25.0/{IG_USER}/messages"))
@@ -334,7 +340,7 @@ class CommentHandlerTests(_Base):
     def test_no_keyword_ignored(self):
         result, meta = self.handle(comment("so priceless 😍"))
         self.assertEqual(result, "ignored:no_keyword")
-        self.assertEqual((meta.calls, self.sessions(), self.posts()), ([], [], []))
+        self.assertEqual((meta.calls, self.sessions(), self.posts()), ([], [], [live_post_row()]))
 
     def test_duplicate_comment_ignored(self):
         first, _ = self.handle(comment())
@@ -360,7 +366,8 @@ class CommentHandlerTests(_Base):
         self.assertEqual(len(new), 1)
         self.assertEqual(new[0]["status"], "limit_reached")
         self.assertTrue(sessions.valid_code(new[0]["code"]))
-        self.assertEqual(self.posts(), [])
+        self.assertIsNone(new[0]["post_id"])
+        self.assertEqual(self.posts(), [live_post_row()])
 
     def test_under_the_limit_counts_only_today_in_india(self):
         self.shop()["ig_daily_tryon_limit"] = 1
@@ -401,7 +408,7 @@ class CommentHandlerTests(_Base):
 
     def test_existing_post_is_not_overwritten(self):
         existing = {"id": "post-1", "shop_id": SHOP, "ig_media_id": "m-1", "media_type": "FEED",
-                    "status": "ready", "piece_type": "necklace"}
+                    "status": "ready", "piece_type": "necklace", "source_frame_path": f"{SHOP}/post-1/frame.jpg"}
         self.db.tables["instagram_posts"] = [dict(existing)]
         self.handle(comment())
         self.assertEqual(self.posts(), [existing])

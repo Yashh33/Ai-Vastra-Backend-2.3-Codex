@@ -81,6 +81,9 @@ export function ShopSettingsPage() {
   const [resettingPassword, setResettingPassword] = useState(false);
   const [loginStatus, setLoginStatus] = useState("");
 
+  const [savingModule, setSavingModule] = useState("");
+  const [modulesStatus, setModulesStatus] = useState("");
+
   const [processingSuspend, setProcessingSuspend] = useState(false);
   const [deletingShop, setDeletingShop] = useState(false);
   const [dangerStatus, setDangerStatus] = useState("");
@@ -199,6 +202,23 @@ export function ShopSettingsPage() {
       setModelStatus(`Save failed: ${errorMessage(err)}`);
     } finally {
       setSavingModel(false);
+    }
+  }
+
+  async function handleToggleModule(key: "fabrics_enabled" | "ig_enabled", enabled: boolean) {
+    setSavingModule(key);
+    setModulesStatus("");
+    try {
+      const result = await adminFetch<{ fabrics_enabled: boolean; ig_enabled: boolean }>(session, `${base}/modules`, {
+        method: "PATCH",
+        body: JSON.stringify({ [key]: enabled }),
+      });
+      patchShop({ fabrics_enabled: result.fabrics_enabled, ig_enabled: result.ig_enabled });
+      setModulesStatus("Saved. The shop app shows the change within a minute.");
+    } catch (err) {
+      setModulesStatus(`Save failed: ${errorMessage(err)}`);
+    } finally {
+      setSavingModule("");
     }
   }
 
@@ -409,6 +429,30 @@ export function ShopSettingsPage() {
               {modelStatus ? <span className="tiny muted">{modelStatus}</span> : null}
             </div>
           </form>
+        </section>
+
+        <section className="section">
+          <h2>Modules</h2>
+          <div className="stack">
+            {(
+              [
+                ["fabrics_enabled", "Fabrics", shop.fabrics_enabled !== false],
+                ["ig_enabled", "Instagram try-on", shop.ig_enabled === true],
+              ] as const
+            ).map(([key, label, on]) => (
+              <label className="check" key={key}>
+                <input
+                  type="checkbox"
+                  checked={on}
+                  disabled={!!savingModule}
+                  onChange={(event) => void handleToggleModule(key, event.target.checked)}
+                />
+                {label} <span className={on ? "pill pill-ok" : "pill"}>{on ? "ON" : "OFF"}</span>
+              </label>
+            ))}
+            <p className="tiny muted">Which tabs the shop app shows. Instagram ON lets the shop connect Instagram itself.</p>
+            {modulesStatus ? <p className="tiny muted">{modulesStatus}</p> : null}
+          </div>
         </section>
 
         <section className="section">

@@ -8,6 +8,8 @@
   new picture pick): it re-draws the model image when IG_MODEL_IMAGE_ENABLED is on, otherwise it
   just checks the picture and marks the post ready; refused (409) when such a post has no
   source_frame_path. "model_image_only" keeps its old name: true = no new picture pick.
+  Refused (409) while IG_AUTO_PREP_ENABLED is off: no worker would pick the post up, so it would
+  stay "off" for good. The shop (or "Swap image") uploads the piece photo instead.
 
 Same protection as admin_api.py (X-Admin-Secret). Touches only that one instagram_posts row.
 Must not import whatsapp_state or whatsapp_watcher (the retired bot).
@@ -20,6 +22,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from admin_deps import verify_admin_secret
+from config import get_settings
 from supabase_client import get_supabase_admin_client
 
 TABLE = "instagram_posts"
@@ -41,6 +44,12 @@ def requeue_post_row(client: Any, post_id: str) -> dict:
         post_id = str(uuid.UUID(str(post_id)))
     except (TypeError, ValueError):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid post id") from None
+
+    if not get_settings().IG_AUTO_PREP_ENABLED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Automatic preparation is off (IG_AUTO_PREP_ENABLED). Upload the piece photo with \"Swap image\" instead.",
+        )
 
     rows = _rows(client.table(TABLE).select("id, status, is_overridden, source_frame_path").eq("id", post_id).limit(1).execute())
     if not rows:

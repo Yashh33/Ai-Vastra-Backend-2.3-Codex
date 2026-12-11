@@ -1,5 +1,11 @@
 """Prepare Instagram posts for try-on (worker only, on its own background thread).
 
+IG_AUTO_PREP_ENABLED (default false) switches all of this off: the shop uploads one photo of the
+piece per post from the shop app instead (shop_api.py), and the worker then claims no post at all
+(no download, no frames, no pick or model-image call). Only the stuck-post sweep keeps running.
+When a post this worker prepares becomes 'ready', comments held on it are released
+(comments.release_held_comments).
+
 For each instagram_posts row in status 'pending' (inserted by the comment webhook):
 1. claim it: 'pending' -> 'preparing' in ONE conditional update, so two workers can never take
    the same post. A row with is_overridden = true (the admin swapped in a shop photo) is claimed
@@ -72,6 +78,7 @@ POLL_SECONDS = 15.0
 MEMORY_WAIT_SECONDS = 30.0
 BUSY_WAIT_SECONDS = 5.0
 AFTER_POST_SECONDS = 1.0
+AUTO_PREP_OFF_WAIT_SECONDS = 60.0
 CLAIM_LOOKAHEAD = 5
 
 MAX_CANDIDATES = 10
@@ -121,6 +128,11 @@ class Pick:
 def enabled(value: Optional[str]) -> bool:
     """IG_POST_PREP_ENABLED: "false" (any case) switches it off; unset or anything else = on."""
     return str(value if value is not None else "true").strip().lower() != "false"
+
+
+def auto_prep_enabled() -> bool:
+    """IG_AUTO_PREP_ENABLED (default false): the worker prepares new posts itself."""
+    return bool(get_settings().IG_AUTO_PREP_ENABLED)
 
 
 def model_image_enabled() -> bool:
@@ -622,6 +634,7 @@ class PostPrep:
         read_media: Callable[..., dict] = ig.read_media,
         candidates_for: Callable[[dict], list[Candidate]] = build_candidates,
         sleep: Callable[[float], Any] = time.sleep,
+        release_held: Optional[Callable[..., Any]] = None,
     ) -> None:
         self.client_factory = client_factory
         self.gemini = gemini
@@ -634,7 +647,9 @@ class PostPrep:
         self.read_media = read_media
         self.candidates_for = candidates_for
         self.sleep = sleep
+        self.release_held = release_held
         self._last_sweep = float("-inf")
+        self._auto_prep_off_logged = False
         self._memory_paused = False
 
     # ------------------------------------------------------------ db helpers
@@ -707,7 +722,7 @@ class PostPrep:
             self._update(post_id, {"source_frame_path": frame_path, "piece_type": pick.piece_type})
 
             model_path = self._model_image(shop_id, post_id, frame, pick.piece_type)
-            return self._mark_ready(post_id, model_path, pick.piece_type)
+            return self._mark_ready(shop_id, post_id, model_path, pick.piece_type)
         except Exception as exc:
             message = str(exc) if isinstance(exc, PrepError) else f"{type(exc).__name__}: {exc}"
             error = safe_error(message, token)
@@ -743,7 +758,7 @@ class PostPrep:
             print(f"{LOG} post={post_id}: swapped picture, no picture pick ({piece_type})", flush=True)
 
             model_path = self._model_image(shop_id, post_id, frame, piece_type)
-            return self._mark_ready(post_id, model_path, f"swapped picture, {piece_type}")
+            return self._mark_ready(shop_id, post_id, model_path, f"swapped picture, {piece_type}")
         except Exception as exc:
             message = str(exc) if isinstance(exc, PrepError) else f"{type(exc).__name__}: {exc}"
             error = safe_error(message)
@@ -805,7 +820,7 @@ class PostPrep:
         self._generate_model_image(shop_id, frame, piece_type, model_path)
         return model_path
 
-    def _mark_ready(self, post_id: str, model_path: Optional[str], note: str) -> str:
+    def _mark_ready(self, shop_id: str, post_id: str, model_path: Optional[str], note: str) -> str:
         # model_path None also clears a model image left over from an earlier run (it would show
         # an older picture than the one just picked).
         done = self._update(
@@ -822,7 +837,20 @@ class PostPrep:
             return "changed"
         suffix = "" if model_path else ", no model image"
         print(f"{LOG} post={post_id} ready ({note}{suffix})", flush=True)
+        self._release_held(shop_id, post_id)
         return "ready"
+
+    def _release_held(self, shop_id: str, post_id: str) -> None:
+        """The post is live now: DM the comments held on it. Never raises."""
+        try:
+            if self.release_held is not None:
+                self.release_held(shop_id, post_id)
+            else:
+                from instagram_tryon import comments
+
+                comments.release_held_comments(shop_id, post_id, client=self.client_factory())
+        except Exception as exc:
+            print(f"{LOG} post={post_id}: held comments not released: {safe_error(exc)}", flush=True)
 
     def _generate_model_image(self, shop_id: str, frame: bytes, piece_type: str, model_path: str) -> None:
         prompt = model_image_prompt(piece_type)
@@ -861,6 +889,13 @@ class PostPrep:
                     print(f"{LOG} stuck posts: {requeued} put back to pending, {failed} marked failed", flush=True)
             except Exception as exc:
                 print(f"{LOG} stuck-post sweep failed: {safe_error(exc)}", flush=True)
+
+        if not auto_prep_enabled():
+            if not self._auto_prep_off_logged:
+                self._auto_prep_off_logged = True
+                print(f"{LOG} IG_AUTO_PREP_ENABLED=false: no post is prepared here (shops upload the piece photo)", flush=True)
+            return AUTO_PREP_OFF_WAIT_SECONDS
+        self._auto_prep_off_logged = False
 
         if self.jobs_in_flight() >= self.busy_at:
             return BUSY_WAIT_SECONDS

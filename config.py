@@ -94,6 +94,10 @@ class Settings(BaseSettings):
     # Instagram post. Off by default (cost): a post is ready once its picture is picked. The
     # customer try-on only ever uses the picked picture, so it works either way.
     IG_MODEL_IMAGE_ENABLED: bool = Field(default=False)
+    # Worker: true = the worker prepares new Instagram posts itself (downloads the post, cuts video
+    # frames, AI picks the picture). Off by default: the shop uploads one photo of the piece per
+    # post from the shop app's Instagram tab instead.
+    IG_AUTO_PREP_ENABLED: bool = Field(default=False)
     # Backend only: extra browser origins allowed by CORS, comma-separated (e.g. the public web
     # app that serves /t/<code>: "https://try.example.com"). Added to the built-in list in main.py.
     EXTRA_CORS_ORIGINS: str = Field(default="")
@@ -108,10 +112,11 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    @field_validator("IG_MODEL_IMAGE_ENABLED", mode="before")
+    @field_validator("IG_MODEL_IMAGE_ENABLED", "IG_AUTO_PREP_ENABLED", mode="before")
     @classmethod
     def _blank_is_false(cls, value):
         # "IG_MODEL_IMAGE_ENABLED=" (blank, as in .env.example) means off, never a startup error.
+        # Same for IG_AUTO_PREP_ENABLED.
         if value is None or (isinstance(value, str) and not value.strip()):
             return False
         return value

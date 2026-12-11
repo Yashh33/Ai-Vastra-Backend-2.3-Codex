@@ -189,6 +189,7 @@ class StuckResetTests(DBTestCase):
         self.assertEqual(self.posts()[POST_A]["status"], "preparing")
         self.assertEqual((self.posts()[POST_B]["status"], self.posts()[POST_B]["source_frame_path"]), ("pending", frame))
 
+    @mock.patch.object(get_settings(), "IG_AUTO_PREP_ENABLED", True)
     def test_requeue_clears_the_stuck_note(self):
         self.db.tables[post_prep.TABLE] = [post_row(POST_A, status="failed", error=f"{post_prep.STUCK_MARK}: x")]
         posts_admin_api.requeue_post_row(self.db, POST_A)
@@ -602,9 +603,14 @@ class ModelImageSettingTests(unittest.TestCase):
 
 
 class TickTests(DBTestCase):
+    """The worker's own preparation (IG_AUTO_PREP_ENABLED on)."""
+
     def setUp(self):
         super().setUp()
         self.db.tables[post_prep.TABLE] = [post_row(POST_A)]
+        patch = mock.patch.object(get_settings(), "IG_AUTO_PREP_ENABLED", True)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def runner(self, **kwargs):
         options = dict(client_factory=lambda: self.db, gemini=None, generate_image=FakeGenerate())
@@ -644,8 +650,13 @@ class TickTests(DBTestCase):
 
 
 class RequeueEndpointTests(unittest.TestCase):
+    """Re-queue is for the worker's own preparation (IG_AUTO_PREP_ENABLED on)."""
+
     def setUp(self):
         self.db = fakes.FakeSupabase()
+        patch = mock.patch.object(get_settings(), "IG_AUTO_PREP_ENABLED", True)
+        patch.start()
+        self.addCleanup(patch.stop)
         app = FastAPI()
         app.include_router(posts_admin_api.router)
         self.client = TestClient(app)

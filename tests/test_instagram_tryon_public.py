@@ -617,8 +617,11 @@ class VoucherTests(PublicApiTestCase):
         shop = {"ig_voucher_text": "Shop offer", "ig_voucher_valid_days": 5}
         self.assertEqual(public_api.voucher_terms({"voucher_text": "Post offer", "voucher_valid_days": None}, shop),
                          ("Post offer", 5))
-        self.assertEqual(public_api.voucher_terms({"voucher_text": "  ", "voucher_valid_days": None}, shop),
+        # No post offer saved (null): the shop's offer. Saved empty by the shop app: no offer at all.
+        self.assertEqual(public_api.voucher_terms({"voucher_text": None, "voucher_valid_days": None}, shop),
                          ("Shop offer", 5))
+        self.assertEqual(public_api.voucher_terms({"voucher_text": "", "voucher_valid_days": 7}, shop), (None, 7))
+        self.assertEqual(public_api.voucher_terms({"voucher_text": "  ", "voucher_valid_days": None}, shop), (None, 5))
         self.assertEqual(public_api.voucher_terms(None, {"ig_voucher_text": None}), (None, 7))
 
     def test_no_voucher_text_no_code(self):

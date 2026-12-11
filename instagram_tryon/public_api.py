@@ -226,9 +226,11 @@ def new_voucher_code(shop_name: Any) -> str:
 
 
 def voucher_terms(post: Optional[dict], shop: dict) -> tuple[Optional[str], int]:
-    """(text, valid days): the post's own values when set, else the shop's."""
+    """(text, valid days): the post's own values when set, else the shop's. A post whose offer the
+    shop left empty in the shop app stores "" (not null): that means no offer, no shop fallback."""
     post = post or {}
-    text = _clean(post.get("voucher_text")) or _clean(shop.get("ig_voucher_text")) or None
+    own = post.get("voucher_text")
+    text = (_clean(own) if own is not None else _clean(shop.get("ig_voucher_text"))) or None
     days = post.get("voucher_valid_days")
     if days is None:
         days = shop.get("ig_voucher_valid_days")

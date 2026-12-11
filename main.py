@@ -28,6 +28,7 @@ from instagram_tryon.webhook_api import router as instagram_webhook_router
 from instagram_tryon.posts_admin_api import router as instagram_posts_admin_router
 from instagram_tryon.shop_admin_api import router as instagram_shop_admin_router
 from instagram_tryon.public_api import router as instagram_tryon_public_router
+from instagram_tryon.shop_api import router as instagram_shop_router
 from instagram_tryon import tryon_job as instagram_tryon_job
 from payments_api import router as payments_router
 from prompt_library_api import router as prompt_library_router
@@ -132,6 +133,7 @@ app.include_router(instagram_webhook_router)
 app.include_router(instagram_posts_admin_router)
 app.include_router(instagram_shop_admin_router)  # admin panel "Instagram" tab
 app.include_router(instagram_tryon_public_router)  # public /ig-tryon/* for the /t/<code> page
+app.include_router(instagram_shop_router)  # the shop app's own Instagram tab (/shop/instagram/*)
 install_instagram_access_log_redaction()  # the callback's one-time code never reaches the access log
 
 
@@ -235,7 +237,8 @@ _me_shop_summary_lock = threading.Lock()
 
 
 def _get_shop_summary(shop_id: str) -> dict:
-    """Shop name and header text (cached 60 s). The balance is never cached: see _get_credits_balance."""
+    """Shop name, header text and module switches (cached 60 s). The balance is never cached: see
+    _get_credits_balance."""
     with _me_shop_summary_lock:
         cached = _me_shop_summary_cache.get(shop_id)
         if cached is not None:
@@ -243,13 +246,16 @@ def _get_shop_summary(shop_id: str) -> dict:
 
     shop_name = None
     header_display_text = None
+    fabrics_enabled = True
+    ig_enabled = False
 
     try:
         supabase = get_supabase_admin_client()
 
+        # "*": works before and after sql/2026-12-11_instagram_shop_self_serve.sql (fabrics_enabled).
         shop_result = (
             supabase.table("shops")
-            .select("name, header_display_text")
+            .select("*")
             .eq("id", shop_id)
             .execute()
         )
@@ -257,6 +263,8 @@ def _get_shop_summary(shop_id: str) -> dict:
         if shop_rows:
             shop_name = shop_rows[0].get("name")
             header_display_text = shop_rows[0].get("header_display_text")
+            fabrics_enabled = shop_rows[0].get("fabrics_enabled") is not False
+            ig_enabled = shop_rows[0].get("ig_enabled") is True
     except Exception:
         shop_name = None
         header_display_text = None
@@ -264,6 +272,8 @@ def _get_shop_summary(shop_id: str) -> dict:
     summary = {
         "shop_name": shop_name,
         "header_display_text": header_display_text,
+        "fabrics_enabled": fabrics_enabled,
+        "ig_enabled": ig_enabled,
     }
 
     with _me_shop_summary_lock:
@@ -294,5 +304,8 @@ def me(current: CurrentShopContext = Depends(get_current_shop_context)):
         "role": current.role,
         "shop_name": summary["shop_name"],
         "header_display_text": summary["header_display_text"],
+        # Module switches: the app shows the Fabrics / Instagram tabs only when on.
+        "fabrics_enabled": summary["fabrics_enabled"],
+        "ig_enabled": summary["ig_enabled"],
         "credits_balance": _get_credits_balance(current.shop_id),
     }

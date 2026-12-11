@@ -19,6 +19,9 @@ export type AdminShopRow = {
   channel?: string | null;
   status?: string | null;
   whatsapp_multifabric_enabled?: boolean;
+  /** Module switches: the shop app shows the Fabrics / Instagram tabs only when on. */
+  fabrics_enabled?: boolean;
+  ig_enabled?: boolean;
   screen_slug?: string | null;
   /** Active garment types (GET /admin/shops only). */
   garments_count?: number;

@@ -69,6 +69,13 @@ class AdminSetWhatsappMultifabricRequest(BaseModel):
     enabled: bool
 
 
+class AdminSetModulesRequest(BaseModel):
+    # Send only the switch(es) to change. Fabrics: the fabric features of the shop app.
+    # Instagram try-on: shops.ig_enabled (the shop's Instagram tab, and comments are answered).
+    fabrics_enabled: Optional[bool] = None
+    ig_enabled: Optional[bool] = None
+
+
 class AdminCreateFolderRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     prompt_template: str = ""
@@ -1003,6 +1010,38 @@ def set_whatsapp_multifabric(shop_id: str, body: AdminSetWhatsappMultifabricRequ
         "shop_id": shop_id,
         "whatsapp_multifabric_enabled": body.enabled,
     }
+
+
+def _modules_payload(shop_id: str, shop: dict) -> dict:
+    # fabrics_enabled: missing column (SQL not run yet) = on, as for every shop before.
+    return {
+        "shop_id": shop_id,
+        "fabrics_enabled": shop.get("fabrics_enabled") is not False,
+        "ig_enabled": shop.get("ig_enabled") is True,
+    }
+
+
+@router.patch("/shops/{shop_id}/modules")
+def set_shop_modules(shop_id: str, body: AdminSetModulesRequest):
+    """Module switches (Fabrics / Instagram try-on). Only the sent switches change; nothing else."""
+    values = {key: value for key, value in body.model_dump(exclude_unset=True).items() if value is not None}
+    if not values:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Send fabrics_enabled and/or ig_enabled")
+    supabase = get_supabase_admin_client()
+    try:
+        result = supabase.table("shops").update(values).eq("id", shop_id).execute()
+    except Exception as exc:
+        if "fabrics_enabled" in str(exc):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="The database is not ready for this yet: run sql/2026-12-11_instagram_shop_self_serve.sql first.",
+            ) from exc
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to save modules") from exc
+    rows = getattr(result, "data", None) or []
+    if not rows:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shop not found")
+    print(f"[admin] modules shop={shop_id} {values}", flush=True)
+    return _modules_payload(shop_id, rows[0])
 
 
 @router.delete("/shops/{shop_id}")

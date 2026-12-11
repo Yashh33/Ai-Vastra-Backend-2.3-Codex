@@ -267,7 +267,8 @@ def build_details_text(shop: dict, post: dict, lead: dict) -> str:
 
     No voucher text -> no 🎁 and no Code line. No Maps link -> "📍 <store_address>" instead;
     neither -> no 📍 line. Empty lines are left out."""
-    voucher_text = _clean(post.get("voucher_text")) or _clean(shop.get("ig_voucher_text"))
+    own = post.get("voucher_text")  # "" = the shop chose no offer for this post (no shop fallback)
+    voucher_text = _clean(own) if own is not None else _clean(shop.get("ig_voucher_text"))
     lines = [_clean(shop.get("name"))]
     if voucher_text:
         lines.append(f"🎁 {voucher_text}")

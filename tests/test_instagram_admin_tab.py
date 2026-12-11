@@ -410,6 +410,7 @@ class SwapImageTests(Base):
         ]
 
     @mock.patch.object(get_settings(), "IG_MODEL_IMAGE_ENABLED", True)
+    @mock.patch.object(get_settings(), "IG_AUTO_PREP_ENABLED", True)
     def test_swap_sets_override_pending_and_stores_under_the_post(self):
         when = datetime(2026, 12, 10, 9, 30, 15, 123456, tzinfo=timezone.utc)
         result = api.swap_post_image(
@@ -504,6 +505,7 @@ class WorkerOverriddenTests(Base):
         )
 
     @mock.patch.object(get_settings(), "IG_MODEL_IMAGE_ENABLED", True)
+    @mock.patch.object(get_settings(), "IG_AUTO_PREP_ENABLED", True)
     def test_swapped_post_goes_straight_to_the_model_image(self):
         api.swap_post_image(self.db, SHOP, POST_A, image_bytes(800, 600), "image/jpeg", piece_type="earrings")
         frame_path = self.post(POST_A)["source_frame_path"]
@@ -533,6 +535,7 @@ class WorkerOverriddenTests(Base):
         self.assertFalse(any(table == "credit_ledger" for table, _op, _p in self.db.log))
 
     @mock.patch.object(get_settings(), "IG_MODEL_IMAGE_ENABLED", True)
+    @mock.patch.object(get_settings(), "IG_AUTO_PREP_ENABLED", True)
     def test_requeue_of_a_swapped_post_redraws_the_model_image_only(self):
         api.swap_post_image(self.db, SHOP, POST_A, image_bytes(), "image/jpeg")
         frame_path = self.post(POST_A)["source_frame_path"]
@@ -544,6 +547,7 @@ class WorkerOverriddenTests(Base):
         self.assertEqual(self.post(POST_A)["source_frame_path"], frame_path)
         self.assertEqual(len(self.generate.calls), 1)
 
+    @mock.patch.object(get_settings(), "IG_AUTO_PREP_ENABLED", True)
     def test_requeue_of_a_swapped_post_with_model_image_off_only_checks_the_picture(self):
         api.swap_post_image(self.db, SHOP, POST_A, image_bytes(), "image/jpeg", piece_type="earrings")
         frame_path = self.post(POST_A)["source_frame_path"]

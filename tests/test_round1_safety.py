@@ -730,8 +730,11 @@ class BalanceTests(unittest.TestCase):
         body = self.client.get("/me").json()
         self.assertEqual(body["credits_balance"], 120)
         self.assertEqual(
-            set(body), {"auth_user_id", "email", "shop_id", "role", "shop_name", "header_display_text", "credits_balance"}
+            set(body), {"auth_user_id", "email", "shop_id", "role", "shop_name", "header_display_text", "credits_balance",
+                        "fabrics_enabled", "ig_enabled"}
         )
+        # Module switches: a shop row without them (SQL not run yet) = fabrics on, Instagram off.
+        self.assertEqual((body["fabrics_enabled"], body["ig_enabled"]), (True, False))
         self.assertEqual((body["shop_name"], body["header_display_text"]), ("Demo", "Hi"))
         self.balance = 70
         self.assertEqual(self.client.get("/me").json()["credits_balance"], 70)

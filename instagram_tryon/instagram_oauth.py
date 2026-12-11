@@ -33,6 +33,10 @@ SCOPES = "instagram_business_basic,instagram_business_manage_comments,instagram_
 WEBHOOK_FIELDS = "comments,messages"
 
 STATE_TTL_SECONDS = 15 * 60
+# Where the login was started: the admin panel (default, as before) or the shop's own app.
+ORIGIN_ADMIN = "admin"
+ORIGIN_SHOP = "shop"
+ORIGINS = (ORIGIN_ADMIN, ORIGIN_SHOP)
 _STATE_PURPOSE = b"ig-connect-state:v1:"
 
 _http = httpx.Client(timeout=20)
@@ -45,11 +49,12 @@ class InstagramNotConfigured(Exception):
 class StateError(Exception):
     """reason: 'invalid' (forged / tampered / malformed), 'expired' or 'used'."""
 
-    def __init__(self, reason: str, shop_id: Optional[str] = None) -> None:
+    def __init__(self, reason: str, shop_id: Optional[str] = None, origin: str = ORIGIN_ADMIN) -> None:
         super().__init__(reason)
         self.reason = reason
         # Set only for an expired state whose signature IS valid (safe to send the owner back there).
         self.shop_id = shop_id
+        self.origin = origin
 
 
 class InstagramApiError(Exception):
@@ -110,25 +115,39 @@ def _sign(payload: str) -> str:
     return _b64(hmac.new(_secret(), _STATE_PURPOSE + payload.encode("ascii"), hashlib.sha256).digest())
 
 
-def make_state(shop_id: str, now: Optional[float] = None) -> str:
-    """"<payload>.<signature>": payload = base64url("<shop_id>|<expires unix>|<nonce>"),
-    signature = HMAC-SHA256 with INSTAGRAM_APP_SECRET. Valid for 15 minutes, accepted once."""
+def make_state(shop_id: str, now: Optional[float] = None, origin: str = ORIGIN_ADMIN) -> str:
+    """"<payload>.<signature>": payload = base64url("<shop_id>|<expires unix>|<nonce>") for a
+    login started from the admin panel (the format as before), with "|shop" added for one started
+    from the shop app. Signature = HMAC-SHA256 with INSTAGRAM_APP_SECRET, so the origin cannot be
+    changed. Valid for 15 minutes, accepted once."""
     require_configured()
+    if origin not in ORIGINS:
+        raise ValueError("unknown origin")
     shop_id = str(uuid.UUID(str(shop_id)))
     expires = int((time.time() if now is None else now) + STATE_TTL_SECONDS)
-    payload = _b64(f"{shop_id}|{expires}|{secrets.token_urlsafe(16)}".encode("ascii"))
+    text = f"{shop_id}|{expires}|{secrets.token_urlsafe(16)}"
+    if origin != ORIGIN_ADMIN:
+        text += f"|{origin}"
+    payload = _b64(text.encode("ascii"))
     return f"{payload}.{_sign(payload)}"
 
 
-def verify_state(state: Optional[str], now: Optional[float] = None) -> tuple[str, str]:
-    """(shop_id, nonce) for a genuine, unexpired state. Raises StateError otherwise."""
+def verify_state_with_origin(state: Optional[str], now: Optional[float] = None) -> tuple[str, str, str]:
+    """(shop_id, nonce, origin) for a genuine, unexpired state. Raises StateError otherwise."""
     if not _secret():
         raise StateError("invalid")
     try:
         payload, signature = str(state or "").strip().split(".")
         if not hmac.compare_digest(_sign(payload), signature):
             raise ValueError("bad signature")
-        shop_id, expires, nonce = _unb64(payload).decode("ascii").split("|")
+        parts = _unb64(payload).decode("ascii").split("|")
+        if len(parts) == 3:
+            shop_id, expires, nonce = parts
+            origin = ORIGIN_ADMIN
+        else:
+            shop_id, expires, nonce, origin = parts
+        if origin not in ORIGINS:
+            raise ValueError("unknown origin")
         shop_id = str(uuid.UUID(shop_id))
         expires_at = int(expires)
         if not nonce:
@@ -136,7 +155,13 @@ def verify_state(state: Optional[str], now: Optional[float] = None) -> tuple[str
     except Exception:
         raise StateError("invalid") from None
     if (time.time() if now is None else now) > expires_at:
-        raise StateError("expired", shop_id=shop_id)
+        raise StateError("expired", shop_id=shop_id, origin=origin)
+    return shop_id, nonce, origin
+
+
+def verify_state(state: Optional[str], now: Optional[float] = None) -> tuple[str, str]:
+    """(shop_id, nonce) for a genuine, unexpired state. Raises StateError otherwise."""
+    shop_id, nonce, _origin = verify_state_with_origin(state, now)
     return shop_id, nonce
 
 
@@ -158,7 +183,7 @@ def reset_used_states() -> None:
         _used_nonces.clear()
 
 
-def authorize_url(shop_id: str) -> str:
+def authorize_url(shop_id: str, origin: str = ORIGIN_ADMIN) -> str:
     require_configured()
     settings = get_settings()
     query = {
@@ -166,7 +191,7 @@ def authorize_url(shop_id: str) -> str:
         "redirect_uri": settings.INSTAGRAM_REDIRECT_URI.strip(),
         "response_type": "code",
         "scope": SCOPES,
-        "state": make_state(shop_id),
+        "state": make_state(shop_id, origin=origin),
     }
     return f"{AUTHORIZE_URL}?{urlencode(query)}"
 
@@ -324,9 +349,10 @@ def reply_to_comment(comment_id: str, token: str, text: str, *, http=None) -> di
 
 
 MEDIA_FIELDS = (
-    "id,media_type,media_url,thumbnail_url,permalink,caption,media_product_type,"
+    "id,media_type,media_url,thumbnail_url,permalink,caption,media_product_type,timestamp,"
     "children{media_type,media_url,thumbnail_url}"
 )
+RECENT_MEDIA_LIMIT = 30
 
 
 def read_media(media_id: str, token: str, *, http=None) -> dict:
@@ -344,6 +370,22 @@ def read_media(media_id: str, token: str, *, http=None) -> dict:
         secrets_in_call=(token,),
         http=http,
     )
+
+
+def list_recent_media(token: str, *, limit: int = RECENT_MEDIA_LIMIT, http=None) -> list[dict]:
+    """The account's newest posts (one page, at most `limit`), newest first, each with the same
+    fields as read_media. The token goes in a header, never in the URL."""
+    body = _call(
+        "media list",
+        "GET",
+        _graph_versioned("me/media"),
+        headers={"Authorization": f"Bearer {token}"},
+        params={"fields": MEDIA_FIELDS, "limit": max(1, min(int(limit), 100))},
+        secrets_in_call=(token,),
+        http=http,
+    )
+    items = body.get("data")
+    return [item for item in items if isinstance(item, dict) and item.get("id")] if isinstance(items, list) else []
 
 
 def _int_or_none(value: Any) -> Optional[int]:

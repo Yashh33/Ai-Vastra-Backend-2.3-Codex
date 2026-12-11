@@ -4,7 +4,10 @@
 - GET  /admin/shops/{shop_id}/instagram              (admin only)  -> connection status, never the token
 - POST /admin/shops/{shop_id}/instagram/disconnect   (admin only)  -> sets disconnected_at, nothing else
 - GET  /instagram/connect/callback?code=&state=      (public)      -> saves the token, subscribes
-  the account to webhooks, then sends the browser back to the admin panel.
+  the account to webhooks (comments, messages), then sends the browser back to where the login
+  was started (signed into the state): the admin panel, or the shop app
+  (TRYON_PUBLIC_BASE_URL + "/instagram?connected=1" / "?connect_error=<reason>").
+  The shop app's own endpoints are in shop_api.py.
 
 Touches only public.instagram_accounts (plus a read of public.shops to check the shop exists),
 and only the row of the shop named in the signed state. Tokens never leave the backend.
@@ -45,9 +48,9 @@ public_router = APIRouter(prefix="/instagram", tags=["Instagram"])
 REASON_TEXT = {
     "denied": "Instagram login was cancelled.",
     "not_configured": "Instagram connect is not set up on the backend yet.",
-    "invalid_state": "This connect link is not valid. Start again from the admin panel.",
-    "expired_state": "This connect link expired (15 minutes). Start again from the admin panel.",
-    "state_used": "This connect link was already used. Start again from the admin panel.",
+    "invalid_state": "This connect link is not valid. Start again.",
+    "expired_state": "This connect link expired (15 minutes). Start again.",
+    "state_used": "This connect link was already used. Start again.",
     "missing_code": "Instagram did not send a login code. Try again.",
     "shop_not_found": "The shop no longer exists.",
     "token_exchange_failed": "Instagram did not accept the login. Try again.",
@@ -102,12 +105,28 @@ def _status_payload(row: Optional[dict], now: Optional[datetime] = None) -> dict
 
 # ---------------------------------------------------------------- admin endpoints
 
-@admin_router.get("")
-def instagram_status(shop_id: str):
-    shop_id = _clean_shop_id(shop_id)
-    client = get_supabase_admin_client()
+def status_for(client: Any, shop_id: str) -> dict:
+    """Connection status of this shop only (never the token)."""
     rows = _rows(client.table(TABLE).select(_STATUS_COLUMNS).eq("shop_id", shop_id).limit(1).execute())
     return _status_payload(rows[0] if rows else None)
+
+
+def disconnect(client: Any, shop_id: str) -> dict:
+    """Sets disconnected_at on this shop's row only; nothing else changes."""
+    (
+        client.table(TABLE)
+        .update({"disconnected_at": _utc_now().isoformat()})
+        .eq("shop_id", shop_id)
+        .is_("disconnected_at", "null")
+        .execute()
+    )
+    print(f"{LOG} disconnected shop={shop_id}", flush=True)
+    return status_for(client, shop_id)
+
+
+@admin_router.get("")
+def instagram_status(shop_id: str):
+    return status_for(get_supabase_admin_client(), _clean_shop_id(shop_id))
 
 
 @admin_router.post("/connect-url")
@@ -124,18 +143,7 @@ def instagram_connect_url(shop_id: str):
 
 @admin_router.post("/disconnect")
 def instagram_disconnect(shop_id: str):
-    shop_id = _clean_shop_id(shop_id)
-    client = get_supabase_admin_client()
-    (
-        client.table(TABLE)
-        .update({"disconnected_at": _utc_now().isoformat()})
-        .eq("shop_id", shop_id)
-        .is_("disconnected_at", "null")
-        .execute()
-    )
-    rows = _rows(client.table(TABLE).select(_STATUS_COLUMNS).eq("shop_id", shop_id).limit(1).execute())
-    print(f"{LOG} disconnected shop={shop_id}", flush=True)
-    return _status_payload(rows[0] if rows else None)
+    return disconnect(get_supabase_admin_client(), _clean_shop_id(shop_id))
 
 
 # ---------------------------------------------------------------- callback
@@ -146,9 +154,15 @@ class _ConnectFailed(Exception):
         self.reason = reason
 
 
-def _finish(reason: Optional[str], shop_id: Optional[str]) -> Response:
-    """Back to the admin panel (the shop's settings page when the shop is known), or a plain page."""
-    base = str(get_settings().ADMIN_PANEL_URL or "").strip().rstrip("/")
+def _finish(reason: Optional[str], shop_id: Optional[str], origin: str = ig.ORIGIN_ADMIN) -> Response:
+    """Back to where the login was started: the shop app's Instagram tab, or the admin panel (the
+    shop's settings page when the shop is known). A plain page when that address is not set."""
+    if origin == ig.ORIGIN_SHOP:
+        shop_base = str(get_settings().TRYON_PUBLIC_BASE_URL or "").strip().rstrip("/")
+        if shop_base:
+            query = {"connected": "1"} if reason is None else {"connect_error": reason}
+            return RedirectResponse(f"{shop_base}/instagram?{urlencode(query)}", status_code=status.HTTP_302_FOUND)
+    base = str(get_settings().ADMIN_PANEL_URL or "").strip().rstrip("/") if origin == ig.ORIGIN_ADMIN else ""
     query = {"instagram": "connected"} if reason is None else {"instagram": "error", "reason": reason}
     if base:
         path = f"/shops/{shop_id}/settings" if shop_id else "/"
@@ -158,7 +172,7 @@ def _finish(reason: Optional[str], shop_id: Optional[str]) -> Response:
         title, text = "Instagram connected", "Instagram is connected. You can close this tab and go back to the admin panel."
     else:
         title = "Instagram not connected"
-        text = REASON_TEXT.get(reason, "Something went wrong. Try again from the admin panel.")
+        text = REASON_TEXT.get(reason, "Something went wrong. Try again.")
     page = (
         "<!DOCTYPE html><html><head><meta charset='utf-8'><title>{t}</title>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'></head>"
@@ -217,24 +231,24 @@ def handle_callback(
         return _finish("not_configured", None)
 
     try:
-        shop_id, nonce = ig.verify_state(state)
+        shop_id, nonce, origin = ig.verify_state_with_origin(state)
     except ig.StateError as exc:
         print(f"{LOG} callback refused: {exc.reason} state", flush=True)
-        return _finish(f"{exc.reason}_state", exc.shop_id)
+        return _finish(f"{exc.reason}_state", exc.shop_id, exc.origin)
 
     if error:
         print(f"{LOG} callback: owner cancelled the Instagram login shop={shop_id}", flush=True)
-        return _finish("denied", shop_id)
+        return _finish("denied", shop_id, origin)
 
     code = ig.clean_code(code)
     if not code:
-        return _finish("missing_code", shop_id)
+        return _finish("missing_code", shop_id, origin)
 
     try:
         ig.consume_nonce(nonce)
     except ig.StateError:
         print(f"{LOG} callback refused: state already used shop={shop_id}", flush=True)
-        return _finish("state_used", shop_id)
+        return _finish("state_used", shop_id, origin)
 
     client = client or get_supabase_admin_client()
     now = now or _utc_now()
@@ -268,16 +282,16 @@ def handle_callback(
         except ig.InstagramApiError as exc:
             print(f"{LOG} connect shop={shop_id}: {exc}", flush=True)
             raise _ConnectFailed("webhook_subscribe_failed") from None
-        print(f"{LOG} webhooks subscribed ({ig.WEBHOOK_FIELDS}) shop={shop_id}", flush=True)
+        print(f"{LOG} webhooks subscribed ({ig.WEBHOOK_FIELDS}) shop={shop_id} from={origin}", flush=True)
     except _ConnectFailed as exc:
         if exc.reason == "linked_to_other_shop":
             print(f"{LOG} connect refused shop={shop_id}: Instagram account already linked to another shop", flush=True)
-        return _finish(exc.reason, shop_id)
+        return _finish(exc.reason, shop_id, origin)
     except Exception as exc:  # never a 500 page with details: a short reason only
         print(f"{LOG} connect shop={shop_id} failed: {type(exc).__name__}: {ig.scrub(exc)}", flush=True)
-        return _finish("save_failed", shop_id)
+        return _finish("save_failed", shop_id, origin)
 
-    return _finish(None, shop_id)
+    return _finish(None, shop_id, origin)
 
 
 CALLBACK_PATH = "/instagram/connect/callback"

@@ -7,8 +7,9 @@
 - PUT  /admin/shops/{shop_id}/instagram/posts/{post_id}   -> piece type and the post's own voucher terms
 - POST /admin/shops/{shop_id}/instagram/posts/{post_id}/image  (multipart: file, piece_type?)
        -> swap the picked picture for a shop-uploaded jewellery photo (is_overridden = true).
-          IG_MODEL_IMAGE_ENABLED off (default): the post is 'ready' at once, no model image.
-          On: status 'pending' and the worker draws the model image from it.
+          The post is 'ready' (live) at once, no model image, and comments held on it get their
+          DM; only when IG_MODEL_IMAGE_ENABLED and IG_AUTO_PREP_ENABLED are both on is it
+          'pending' so the worker draws the model image from it.
 - GET  /admin/shops/{shop_id}/instagram/leads?page=1      -> leads, newest first, 50 a page (full phone numbers)
 - GET  /admin/shops/{shop_id}/instagram/leads.csv?date_from=&date_to=  -> the same columns as CSV
 
@@ -25,7 +26,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
-from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response
 
 from admin_deps import verify_admin_secret
@@ -339,7 +340,11 @@ def save_settings(client: Any, shop_id: str, body: Any) -> dict:
     _shop(client, shop_id)
     values = validate_settings(body)
     connected = _has_connection(client, shop_id)
-    if values.get("ig_enabled") and not connected:
+    # Switching it ON from off still needs a connection here. When it is already on (e.g. the
+    # module was switched on in Shop settings so the shop can connect from its own app), saving
+    # the other settings must keep working.
+    already_on = _shop(client, shop_id, "id, ig_enabled").get("ig_enabled") is True
+    if values.get("ig_enabled") and not connected and not already_on:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Connect this shop's Instagram account first, then switch Instagram try-on on.",
@@ -653,7 +658,8 @@ def swap_post_image(
         "error": None,
         "status": "pending",
     }
-    if not get_settings().IG_MODEL_IMAGE_ENABLED:
+    settings = get_settings()
+    if not (settings.IG_MODEL_IMAGE_ENABLED and settings.IG_AUTO_PREP_ENABLED):
         # No model image to draw: the saved picture is all the try-on needs, so ready now.
         values["status"] = "ready"
         values["prepared_at"] = (now or _utc_now()).astimezone(timezone.utc).isoformat()
@@ -673,12 +679,20 @@ def swap_post_image(
 async def instagram_post_swap_image(
     shop_id: str,
     post_id: str,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     piece_type: Optional[str] = Form(default=None),
 ):
     shop_id, post_id = _clean_uuid(shop_id, "shop"), _clean_uuid(post_id, "post")
     data = await file.read(MAX_IMAGE_BYTES + 1)
-    return swap_post_image(get_supabase_admin_client(), shop_id, post_id, data, file.content_type, piece_type)
+    client = get_supabase_admin_client()
+    result = swap_post_image(client, shop_id, post_id, data, file.content_type, piece_type)
+    if result.get("status") == "ready":
+        # The post is live now: DM the comments that waited for it (after the answer).
+        from instagram_tryon import comments
+
+        background_tasks.add_task(comments.release_held_comments, shop_id, post_id, client=client)
+    return result
 
 
 # ---------------------------------------------------------------- leads
