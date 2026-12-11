@@ -1,5 +1,5 @@
 """Prompt texts for preparing an Instagram post (worker): picking the best picture of the piece,
-and the "worn by a model" image. Only text lives here, so the wording can be changed without
+and the "worn by a model" image; and the customer try-on prompt (backend). Only text lives here, so the wording can be changed without
 touching any logic. Keep the {placeholders} when editing.
 Must not import whatsapp_state or whatsapp_watcher (the retired bot).
 """
@@ -71,30 +71,16 @@ MODEL_IMAGE_ALWAYS = (
 # ---------------------------------------------------------------- 3. the customer try-on
 
 # Public try-on page (/t/<code>), run by the backend: Image 1 = the customer's selfie, Image 2 =
-# the post's chosen jewellery picture (instagram_posts.source_frame_path).
-TRYON_IMAGE_ORDER = (
-    "The first image is the customer's selfie (the person). "
-    "The second image is the jewellery reference."
-)
+# the post's chosen jewellery picture (instagram_posts.source_frame_path). One prompt for every
+# piece type (the piece type still picks the camera window on the web page).
+TRYON_PROMPT = """Image 1 is a selfie of a person. Image 2 is a shop's photo of jewellery.
 
-TRYON_BASE = (
-    "Put EXACTLY the jewellery piece from the reference image on the person in the selfie. "
-    "Keep the person's face, skin tone, hair, expression and identity exactly the same. "
-    "Do not change the jewellery design in any way: same shape, same number and arrangement of "
-    "stones, same colours, same metal colour and finish, realistic size for this person. "
-    "Do not add or remove any element or any other jewellery. "
-    "Photorealistic, natural light matching the selfie, no text, no watermark."
-)
+Look at image 2 and find all the jewellery in it (for example a necklace and earrings). Ignore the stand, bust, box, model or background.
 
-# Where the piece goes, per piece type. Unknown types use "other".
-TRYON_PLACEMENT = {
-    "earrings": "Place the earrings on both ears; move the hair behind the ears if needed so both are visible.",
-    "necklace": "Place the necklace around the neck, resting naturally on the collarbone.",
-    "set": "Place the necklace around the neck, resting naturally on the collarbone.",
-    "ring": (
-        "Place the ring on the ring finger if a hand is visible; otherwise show a natural close crop "
-        "with the ring on the ring finger."
-    ),
-    "bangle": "Place the bangle on the wrist if a wrist is visible.",
-    "other": "Place the piece in the most natural way for this kind of jewellery.",
-}
+Show how this person would look if they really wore the jewellery from image 2. Make the person in image 1 wear all of that jewellery, exactly as it looks in image 2: same design, same stones and colours, same metal colour and finish (gold, silver, platinum, rose gold, oxidised or any other), at a realistic size for this person. If image 1 shows a hand, put rings on the ring finger and bangles on the wrist.
+
+If the person is already wearing jewellery in the same place, remove it first.
+
+Keep everything else from image 1 the same: face, hair, clothes, background and framing.
+
+The final image must look like a real, unedited phone photo of this person actually wearing the jewellery, not photoshopped and not pasted on. Match the light, shadows and sharpness of image 1."""

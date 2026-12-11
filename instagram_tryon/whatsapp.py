@@ -258,24 +258,29 @@ def format_valid_till(value: Any) -> str:
 
 
 def build_details_text(shop: dict, post: dict, lead: dict) -> str:
-    """One plain text message. Empty lines are left out; without a voucher text there are no
-    voucher lines at all (only shop name, address and map link)."""
+    """One short plain text message (short lines, so it does not wrap badly):
+
+        <Shop name>
+        🎁 <voucher text>
+        Code: <voucher code> · Valid till 18 Dec
+        📍 Get directions: <store_maps_url>
+
+    No voucher text -> no 🎁 and no Code line. No Maps link -> "📍 <store_address>" instead;
+    neither -> no 📍 line. Empty lines are left out."""
     voucher_text = _clean(post.get("voucher_text")) or _clean(shop.get("ig_voucher_text"))
     lines = [_clean(shop.get("name"))]
     if voucher_text:
-        lines.append(voucher_text)
+        lines.append(f"🎁 {voucher_text}")
         code = _clean(lead.get("voucher_code"))
-        if code:
-            lines.append(f"Voucher code: {code}")
         valid_till = format_valid_till(lead.get("voucher_expires_at"))
-        if valid_till:
-            lines.append(f"Valid till {valid_till}")
-    address = _clean(shop.get("store_address"))
-    if address:
-        lines.append(f"Address: {address}")
+        parts = [f"Code: {code}" if code else "", f"Valid till {valid_till}" if valid_till else ""]
+        lines.append(" · ".join(part for part in parts if part))
     maps_url = _clean(shop.get("store_maps_url"))
+    address = _clean(shop.get("store_address"))
     if maps_url:
-        lines.append(maps_url)
+        lines.append(f"📍 Get directions: {maps_url}")
+    elif address:
+        lines.append(f"📍 {address}")
     return "\n".join(line for line in lines if line)
 
 

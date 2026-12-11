@@ -239,8 +239,8 @@ class IncomingEventTests(TryonWhatsAppTestCase):
         self.deliver(messages=[button_msg(f"SHOW_DETAILS:{LEAD}")])
         self.assertEqual(
             self.http.texts(),
-            ["Shree Jewels\nFree nose pin on this set\nVoucher code: SJ-7K2Q\nValid till 20 Dec\n"
-             "Address: CG Road, Ahmedabad\nhttps://maps.app.goo.gl/abc"],
+            ["Shree Jewels\n🎁 Free nose pin on this set\nCode: SJ-7K2Q · Valid till 20 Dec\n"
+             "📍 Get directions: https://maps.app.goo.gl/abc"],
         )
         self.assertEqual(self.http.posts[0]["json"]["to"], PHONE)
 
@@ -252,7 +252,7 @@ class IncomingEventTests(TryonWhatsAppTestCase):
     def test_show_details_without_voucher_sends_name_address_map_only(self):
         # LEAD_2: shop without voucher text and without address; lead saved with a leading +.
         self.deliver(messages=[button_msg(f"SHOW_DETAILS:{LEAD_2}")])
-        self.assertEqual(self.http.texts(), ["Plain Shop\nhttps://maps.app.goo.gl/xyz"])
+        self.assertEqual(self.http.texts(), ["Plain Shop\n📍 Get directions: https://maps.app.goo.gl/xyz"])
 
     def test_show_details_for_someone_elses_lead_reveals_nothing(self):
         log = self.deliver(messages=[button_msg(f"SHOW_DETAILS:{LEAD}", phone=OTHER_PHONE)])
@@ -348,6 +348,56 @@ class IncomingEventTests(TryonWhatsAppTestCase):
         log = self.deliver(messages=[text_msg("hi", msg_id="m1"), text_msg("STOP", msg_id="m2"),
                                      button_msg(f"SHOW_DETAILS:{LEAD}", msg_id="m3")])
         self.assertNotIn(PHONE, log)
+
+
+class DetailsTextTests(unittest.TestCase):
+    SHOP = {"name": "Shree Jewels", "ig_voucher_text": "Flat 10% off making charges",
+            "store_address": "CG Road, Ahmedabad", "store_maps_url": "https://maps.app.goo.gl/abc"}
+    LEAD = {"voucher_code": "SJ-7K2Q", "voucher_expires_at": "2026-12-18T18:29:59+00:00"}
+
+    def build(self, shop=None, post=None, lead=None):
+        return tryon_wa.build_details_text({**self.SHOP, **(shop or {})}, post or {}, {**self.LEAD, **(lead or {})})
+
+    def test_full_message(self):
+        self.assertEqual(
+            self.build(),
+            "Shree Jewels\n🎁 Flat 10% off making charges\nCode: SJ-7K2Q · Valid till 18 Dec\n"
+            "📍 Get directions: https://maps.app.goo.gl/abc",
+        )
+
+    def test_post_voucher_wins_over_shop_voucher(self):
+        self.assertIn("🎁 Free nose pin\n", self.build(post={"voucher_text": "Free nose pin"}))
+
+    def test_no_voucher_text_no_gift_and_no_code_line(self):
+        self.assertEqual(
+            self.build(shop={"ig_voucher_text": "  "}),
+            "Shree Jewels\n📍 Get directions: https://maps.app.goo.gl/abc",
+        )
+
+    def test_no_maps_link_shows_the_address(self):
+        self.assertEqual(
+            self.build(shop={"store_maps_url": None}),
+            "Shree Jewels\n🎁 Flat 10% off making charges\nCode: SJ-7K2Q · Valid till 18 Dec\n📍 CG Road, Ahmedabad",
+        )
+
+    def test_no_maps_link_and_no_address_no_pin_line(self):
+        self.assertEqual(
+            self.build(shop={"store_maps_url": "", "store_address": None}),
+            "Shree Jewels\n🎁 Flat 10% off making charges\nCode: SJ-7K2Q · Valid till 18 Dec",
+        )
+
+    def test_no_address_line_when_the_maps_link_exists(self):
+        text = self.build()
+        self.assertNotIn("Address", text)
+        self.assertNotIn("CG Road", text)
+
+    def test_code_line_with_only_code_or_only_date(self):
+        self.assertIn("\nCode: SJ-7K2Q\n", self.build(lead={"voucher_expires_at": None}))
+        self.assertIn("\nValid till 18 Dec\n", self.build(lead={"voucher_code": ""}))
+        self.assertEqual(
+            self.build(lead={"voucher_code": None, "voucher_expires_at": None}),
+            "Shree Jewels\n🎁 Flat 10% off making charges\n📍 Get directions: https://maps.app.goo.gl/abc",
+        )
 
 
 class OldBotSwitchTests(unittest.TestCase):

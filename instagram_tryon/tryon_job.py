@@ -78,9 +78,9 @@ class TryonJob:
     selfie_mime: str = "image/jpeg"
 
 
-def tryon_prompt(piece_type: Optional[str]) -> str:
-    placement = prompts.TRYON_PLACEMENT.get(str(piece_type or "").strip().lower()) or prompts.TRYON_PLACEMENT["other"]
-    return f"{prompts.TRYON_IMAGE_ORDER} {prompts.TRYON_BASE} {placement}"
+def tryon_prompt(piece_type: Optional[str] = None) -> str:
+    """The same prompt for every piece type; piece_type is kept only so callers need not change."""
+    return prompts.TRYON_PROMPT
 
 
 def public_error(code: Any) -> Optional[str]:

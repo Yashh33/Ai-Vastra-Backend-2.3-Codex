@@ -23,9 +23,25 @@ import supabase_client
 from config import get_settings
 import tryon_api
 import whatsapp_transport
-from instagram_tryon import public_api, tryon_job
+from instagram_tryon import prompts, public_api, tryon_job
 from instagram_tryon import whatsapp as tryon_wa
 from main import app, extra_cors_origins
+
+# The try-on prompt, word for word as agreed with the owner (2026-12-11).
+EXPECTED_TRYON_PROMPT = (
+    "Image 1 is a selfie of a person. Image 2 is a shop's photo of jewellery.\n\n"
+    "Look at image 2 and find all the jewellery in it (for example a necklace and earrings). "
+    "Ignore the stand, bust, box, model or background.\n\n"
+    "Show how this person would look if they really wore the jewellery from image 2. Make the person "
+    "in image 1 wear all of that jewellery, exactly as it looks in image 2: same design, same stones "
+    "and colours, same metal colour and finish (gold, silver, platinum, rose gold, oxidised or any "
+    "other), at a realistic size for this person. If image 1 shows a hand, put rings on the ring "
+    "finger and bangles on the wrist.\n\n"
+    "If the person is already wearing jewellery in the same place, remove it first.\n\n"
+    "Keep everything else from image 1 the same: face, hair, clothes, background and framing.\n\n"
+    "The final image must look like a real, unedited phone photo of this person actually wearing the "
+    "jewellery, not photoshopped and not pasted on. Match the light, shadows and sharpness of image 1."
+)
 
 SHOP = "11111111-1111-4111-8111-111111111111"
 POST = "33333333-3333-4333-8333-333333333333"
@@ -370,8 +386,7 @@ class SubmitTests(PublicApiTestCase):
         self.assertEqual(request["model"], "gemini-nano-banana-2.1")
         self.assertEqual(request["config"].image_config.image_size, "1K")
         prompt, selfie_part, reference_part = request["contents"]
-        self.assertIn("Put EXACTLY the jewellery piece from the reference image", prompt)
-        self.assertIn("on both ears", prompt)
+        self.assertEqual(prompt, EXPECTED_TRYON_PROMPT)
         self.assertEqual(reference_part.inline_data.data, self.db.files[("instagram-posts", FRAME_PATH)])
         self.assertEqual(selfie_part.inline_data.mime_type, "image/jpeg")
 
@@ -799,15 +814,15 @@ class RateLimitAndCorsTests(PublicApiTestCase):
 
 
 class PromptTests(unittest.TestCase):
-    def test_prompt_per_piece_type(self):
-        self.assertIn("around the neck", tryon_job.tryon_prompt("necklace"))
-        self.assertIn("around the neck", tryon_job.tryon_prompt("set"))
-        self.assertIn("ring finger", tryon_job.tryon_prompt("ring"))
-        self.assertIn("wrist", tryon_job.tryon_prompt("bangle"))
-        self.assertIn("most natural", tryon_job.tryon_prompt("unknown"))
-        for piece in ("earrings", "necklace", "ring", "bangle", "set", "other"):
-            self.assertTrue(tryon_job.tryon_prompt(piece).startswith("The first image is the customer's selfie"))
-            self.assertIn("no watermark", tryon_job.tryon_prompt(piece))
+    def test_one_exact_prompt_for_every_piece_type(self):
+        for piece in ("earrings", "necklace", "ring", "bangle", "set", "other", "unknown", "", None):
+            with self.subTest(piece=piece):
+                self.assertEqual(tryon_job.tryon_prompt(piece), EXPECTED_TRYON_PROMPT)
+        self.assertEqual(tryon_job.tryon_prompt(), EXPECTED_TRYON_PROMPT)
+        self.assertFalse(hasattr(prompts, "TRYON_PLACEMENT"))
+
+    def test_model_and_size_unchanged(self):
+        self.assertEqual((tryon_job.MODEL_ID, tryon_job.IMAGE_SIZE), ("gemini-nano-banana-2.1", "1K"))
 
 
 class NoRetiredBotImportsTests(unittest.TestCase):
