@@ -3,7 +3,10 @@
 No login: the 8-character session code is the only key. Every error is
 {"detail": "<friendly text the page can show>", "error_code": "<short code>"}.
 
-  GET  /ig-tryon/session/{code}         what the page shows (opens the session the first time)
+  GET  /ig-tryon/session/{code}         what the page shows (opens the session the first time);
+                                        piece_image_url = the picked picture of the piece,
+                                        model_image_url = the AI model image or null (usually
+                                        null: it is off by default); both only when ready
   POST /ig-tryon/session/{code}/city    {"city": "..."} -> {"allowed": true|false, ...}
   POST /ig-tryon/session/{code}/submit  multipart: selfie, phone, consent, consent_text -> 202
   GET  /ig-tryon/session/{code}/status  {"status": ..., "error": short code | null}
@@ -317,6 +320,7 @@ def _session_payload(client: Any, found: dict) -> dict:
         "piece_type": (post or {}).get("piece_type") or "unknown",
         "post_status": state,
         "model_image_url": signed_url(client, POSTS_BUCKET, post.get("model_image_path")) if state == "ready" else None,
+        "piece_image_url": signed_url(client, POSTS_BUCKET, post.get("source_frame_path")) if state == "ready" else None,
         "store_address": shop.get("store_address"),
         "store_maps_url": shop.get("store_maps_url"),
         "voucher_text": voucher_text,

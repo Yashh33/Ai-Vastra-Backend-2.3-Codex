@@ -225,7 +225,8 @@ class EndpointTests(Base):
         )
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json()
-        self.assertEqual((body["status"], body["is_overridden"], body["piece_type"]), ("pending", True, "ring"))
+        # IG_MODEL_IMAGE_ENABLED off (default): ready at once, no model image to wait for.
+        self.assertEqual((body["status"], body["is_overridden"], body["piece_type"]), ("ready", True, "ring"))
         self.assertTrue(body["source_frame_url"].startswith(get_settings().SUPABASE_URL))
 
         wrong = self.client.post(
@@ -408,6 +409,7 @@ class SwapImageTests(Base):
             post_row(POST_X, shop_id=OTHER),
         ]
 
+    @mock.patch.object(get_settings(), "IG_MODEL_IMAGE_ENABLED", True)
     def test_swap_sets_override_pending_and_stores_under_the_post(self):
         when = datetime(2026, 12, 10, 9, 30, 15, 123456, tzinfo=timezone.utc)
         result = api.swap_post_image(
@@ -425,6 +427,25 @@ class SwapImageTests(Base):
         self.assertEqual((picture.format, picture.size), ("JPEG", (1536, 512)))
         self.assertEqual((result["status"], result["model_image_url"]), ("pending", None))
         self.assertEqual(list(self.db.files), [("instagram-posts", path)])  # only the new file written
+
+    def test_swap_with_model_image_off_is_ready_at_once(self):
+        self.assertFalse(get_settings().IG_MODEL_IMAGE_ENABLED)
+        when = datetime(2026, 12, 10, 9, 30, 15, 123456, tzinfo=timezone.utc)
+        result = api.swap_post_image(
+            self.db, SHOP, POST_A, image_bytes(800, 600), "image/jpeg", piece_type="ring", now=when
+        )
+        path = f"{SHOP}/{POST_A}/frame_custom_20261210093015123456.jpg"
+        row = self.post(POST_A)
+        self.assertEqual(
+            (row["source_frame_path"], row["is_overridden"], row["status"], row["model_image_path"], row["error"],
+             row["piece_type"]),
+            (path, True, "ready", None, None, "ring"),
+        )
+        self.assertEqual(row["prepared_at"], when.isoformat())
+        self.assertEqual((result["status"], result["model_image_url"]), ("ready", None))
+        self.assertIn(path, result["source_frame_url"])
+        self.assertEqual(list(self.db.files), [("instagram-posts", path)])
+        self.assertIsNone(post_prep.claim_next(self.db))  # nothing left for the worker
 
     def test_piece_type_is_optional_and_webp_with_alpha_works(self):
         api.swap_post_image(self.db, SHOP, POST_A, image_bytes(300, 300, "WEBP", (0, 0, 0, 0), "RGBA"), "image/webp")
@@ -482,6 +503,7 @@ class WorkerOverriddenTests(Base):
             read_media=self.read_media, candidates_for=self.candidates_for,
         )
 
+    @mock.patch.object(get_settings(), "IG_MODEL_IMAGE_ENABLED", True)
     def test_swapped_post_goes_straight_to_the_model_image(self):
         api.swap_post_image(self.db, SHOP, POST_A, image_bytes(800, 600), "image/jpeg", piece_type="earrings")
         frame_path = self.post(POST_A)["source_frame_path"]
@@ -510,6 +532,7 @@ class WorkerOverriddenTests(Base):
                          ("ig_model_image", "succeeded", 0))
         self.assertFalse(any(table == "credit_ledger" for table, _op, _p in self.db.log))
 
+    @mock.patch.object(get_settings(), "IG_MODEL_IMAGE_ENABLED", True)
     def test_requeue_of_a_swapped_post_redraws_the_model_image_only(self):
         api.swap_post_image(self.db, SHOP, POST_A, image_bytes(), "image/jpeg")
         frame_path = self.post(POST_A)["source_frame_path"]
@@ -520,6 +543,23 @@ class WorkerOverriddenTests(Base):
         self.assertEqual(self.runner().process(post_prep.claim_next(self.db)), "ready")
         self.assertEqual(self.post(POST_A)["source_frame_path"], frame_path)
         self.assertEqual(len(self.generate.calls), 1)
+
+    def test_requeue_of_a_swapped_post_with_model_image_off_only_checks_the_picture(self):
+        api.swap_post_image(self.db, SHOP, POST_A, image_bytes(), "image/jpeg", piece_type="earrings")
+        frame_path = self.post(POST_A)["source_frame_path"]
+        self.post(POST_A).update(status="failed", error="something went wrong")
+
+        result = posts_admin_api.requeue_post_row(self.db, POST_A)
+        self.assertEqual((result["status"], result["model_image_only"]), ("pending", True))
+        self.assertEqual(self.runner().process(post_prep.claim_next(self.db)), "ready")
+        row = self.post(POST_A)
+        self.assertEqual((row["status"], row["source_frame_path"], row["piece_type"], row["error"]),
+                         ("ready", frame_path, "earrings", None))
+        self.assertIsNone(row["model_image_path"])
+        self.assertEqual(self.generate.calls, [])
+        self.assertEqual(self.gemini.calls, 0)
+        self.read_media.assert_not_called()
+        self.assertEqual(self.db.attempts(), [])
 
     def test_missing_swapped_picture_fails_cleanly(self):
         self.post(POST_A).update(status="pending", is_overridden=True, source_frame_path=f"{SHOP}/{POST_A}/gone.jpg")

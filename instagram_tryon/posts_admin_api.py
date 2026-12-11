@@ -4,8 +4,10 @@
   -> {"id", "status": "pending", "previous_status", "model_image_only"}
   Sets status 'pending' and clears error. Refused (409) while the post is 'preparing' (a worker
   is on it; a stuck one is put back automatically after 15 minutes). For an overridden post (the
-  admin swapped in a shop photo) the worker then only re-draws the model image from the saved
-  source_frame_path; refused (409) when such a post has no source_frame_path.
+  admin swapped in a shop photo) the worker then works only from the saved source_frame_path (no
+  new picture pick): it re-draws the model image when IG_MODEL_IMAGE_ENABLED is on, otherwise it
+  just checks the picture and marks the post ready; refused (409) when such a post has no
+  source_frame_path. "model_image_only" keeps its old name: true = no new picture pick.
 
 Same protection as admin_api.py (X-Admin-Secret). Touches only that one instagram_posts row.
 Must not import whatsapp_state or whatsapp_watcher (the retired bot).

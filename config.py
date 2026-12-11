@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import NamedTuple
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -90,6 +90,10 @@ class Settings(BaseSettings):
     # Worker only: no new post is started while the worker uses more memory than this (MB).
     # Blank = the same limit as PICTURE_BACKFILL_MAX_MEMORY_MB.
     IG_POST_PREP_MAX_MEMORY_MB: str = Field(default="")
+    # Backend + worker: true = also draw an AI "model image" (the piece worn by a model) for each
+    # Instagram post. Off by default (cost): a post is ready once its picture is picked. The
+    # customer try-on only ever uses the picked picture, so it works either way.
+    IG_MODEL_IMAGE_ENABLED: bool = Field(default=False)
     # Backend only: extra browser origins allowed by CORS, comma-separated (e.g. the public web
     # app that serves /t/<code>: "https://try.example.com"). Added to the built-in list in main.py.
     EXTRA_CORS_ORIGINS: str = Field(default="")
@@ -99,6 +103,14 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @field_validator("IG_MODEL_IMAGE_ENABLED", mode="before")
+    @classmethod
+    def _blank_is_false(cls, value):
+        # "IG_MODEL_IMAGE_ENABLED=" (blank, as in .env.example) means off, never a startup error.
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return False
+        return value
 
     @property
     def SUPABASE_JWKS_URL(self) -> str:

@@ -450,6 +450,7 @@ class ProcessTests(DBTestCase):
         everything = json.dumps([tables, [str(entry) for entry in self.db.log]], default=str)
         self.assertNotIn(TOKEN, everything)
 
+    @mock.patch.object(get_settings(), "IG_MODEL_IMAGE_ENABLED", True)
     def test_happy_path(self):
         runner, outcome = self.run_post(
             pick_response({"best_index": 1, "piece_type": "necklace", "confidence": 0.9,
@@ -535,6 +536,7 @@ class ProcessTests(DBTestCase):
         self.assertLessEqual(len(error), post_prep.ERROR_MAX)
         self.assert_no_secret_anywhere()
 
+    @mock.patch.object(get_settings(), "IG_MODEL_IMAGE_ENABLED", True)
     def test_image_generation_failure_fails_the_post(self):
         self.generate = FakeGenerate(RuntimeError("Google said no"))
         _, outcome = self.run_post(pick_response({"best_index": 0, "piece_type": "bangle", "confidence": 0.8}))
@@ -546,12 +548,57 @@ class ProcessTests(DBTestCase):
         self.assertEqual(attempts["ig_model_image"]["status"], "failed")
         self.assertEqual(attempts["ig_model_image"]["failed_step"], "ai_call")
 
+    def test_model_image_off_by_default_frame_pick_only(self):
+        self.assertFalse(get_settings().IG_MODEL_IMAGE_ENABLED)
+        _, outcome = self.run_post(
+            pick_response({"best_index": 2, "piece_type": "earrings", "confidence": 0.8, "reason": "clear"})
+        )
+        self.assertEqual(outcome, "ready")
+        row = self.posts()[POST_A]
+        self.assertEqual((row["status"], row["piece_type"], row["error"]), ("ready", "earrings", None))
+        self.assertEqual(row["source_frame_path"], f"{SHOP}/{POST_A}/frame.jpg")
+        self.assertIsNone(row["model_image_path"])
+        self.assertIsNotNone(row["prepared_at"])
+        self.assertIn(("instagram-posts", f"{SHOP}/{POST_A}/frame.jpg"), self.db.files)
+        self.assertNotIn(("instagram-posts", f"{SHOP}/{POST_A}/model.jpg"), self.db.files)
+        # No image model call and no ig_model_image attempt: only the picture pick is logged.
+        self.assertEqual(self.generate.calls, [])
+        self.assertEqual([a["attempt_type"] for a in self.db.attempts()], ["ig_frame_pick"])
+        self.assert_no_secret_anywhere()
+
+    def test_model_image_off_requeue_clears_an_old_model_image(self):
+        # A post prepared earlier with a model image, re-queued: the new pick replaces the frame,
+        # so the old model image (of the old frame) must not stay.
+        self.posts()[POST_A].update(
+            status="pending", source_frame_path=f"{SHOP}/{POST_A}/frame.jpg", model_image_path=f"{SHOP}/{POST_A}/model.jpg"
+        )
+        _, outcome = self.run_post(pick_response({"best_index": 0, "piece_type": "ring", "confidence": 0.9}))
+        self.assertEqual(outcome, "ready")
+        self.assertIsNone(self.posts()[POST_A]["model_image_path"])
+        self.assertEqual(self.generate.calls, [])
+
     def test_requeued_while_preparing_is_not_overwritten(self):
         runner = self.runner(pick_response({"best_index": 0, "piece_type": "ring", "confidence": 0.9}))
         claimed = post_prep.claim_next(self.db)
         self.posts()[POST_A]["status"] = "pending"  # reset by a stuck sweep meanwhile
         self.assertEqual(runner.process(claimed), "changed")
         self.assertEqual(self.posts()[POST_A]["status"], "pending")
+
+
+class ModelImageSettingTests(unittest.TestCase):
+    def test_default_off_blank_off_and_true_on(self):
+        from config import Settings
+
+        base = {"SUPABASE_URL": "https://x.test", "SUPABASE_SERVICE_ROLE_KEY": "k", "GEMINI_API_KEY": "k"}
+        for raw, expected in ((None, False), ("", False), ("  ", False), ("false", False), ("true", True), ("1", True)):
+            with self.subTest(raw=raw):
+                env = dict(base)
+                if raw is not None:
+                    env["IG_MODEL_IMAGE_ENABLED"] = raw
+                with mock.patch.dict(os.environ, env, clear=False):
+                    if raw is None:
+                        os.environ.pop("IG_MODEL_IMAGE_ENABLED", None)
+                    self.assertIs(Settings(_env_file=None).IG_MODEL_IMAGE_ENABLED, expected)
 
 
 class TickTests(DBTestCase):

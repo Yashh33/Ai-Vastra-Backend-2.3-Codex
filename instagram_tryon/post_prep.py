@@ -15,10 +15,13 @@ For each instagram_posts row in status 'pending' (inserted by the comment webhoo
    the piece type and an optional crop; confidence < 0.4 or nothing usable -> 'failed'
    "no clear jewellery image". The chosen picture (cropped with 10% padding, never smaller than
    256 px) is saved as instagram-posts/<shop_id>/<post_id>/frame.jpg;
-5. Nano Banana 2.1 (1K) draws the piece worn by a model, with that frame as the only reference
-   image, saved as instagram-posts/<shop_id>/<post_id>/model.jpg; status 'ready'.
+5. only when IG_MODEL_IMAGE_ENABLED is true: Nano Banana 2.1 (1K) draws the piece worn by a
+   model, with that frame as the only reference image, saved as
+   instagram-posts/<shop_id>/<post_id>/model.jpg. Status 'ready'. When it is false (the
+   default) the post is 'ready' right after step 4 with model_image_path empty: no image model
+   call, no 'ig_model_image' attempt. A swapped post then just checks its saved picture.
 
-Customer photos are never involved. The shop is never charged credits; the AI cost of both calls
+Customer photos are never involved. The shop is never charged credits; the AI cost of each call
 is logged in generation_attempts (attempt types 'ig_frame_pick' and 'ig_model_image').
 
 A post stuck in 'preparing' for over 15 minutes (a crashed run) goes back to 'pending' once; the
@@ -118,6 +121,11 @@ class Pick:
 def enabled(value: Optional[str]) -> bool:
     """IG_POST_PREP_ENABLED: "false" (any case) switches it off; unset or anything else = on."""
     return str(value if value is not None else "true").strip().lower() != "false"
+
+
+def model_image_enabled() -> bool:
+    """IG_MODEL_IMAGE_ENABLED (default false): also draw the AI model image for each post."""
+    return bool(get_settings().IG_MODEL_IMAGE_ENABLED)
 
 
 def max_memory_mb(value: Any, fallback: Any = None) -> float:
@@ -698,23 +706,8 @@ class PostPrep:
             self._upload(frame_path, frame)
             self._update(post_id, {"source_frame_path": frame_path, "piece_type": pick.piece_type})
 
-            model_path = f"{shop_id}/{post_id}/model.jpg"
-            self._generate_model_image(shop_id, frame, pick.piece_type, model_path)
-
-            done = self._update(
-                post_id,
-                {
-                    "model_image_path": model_path,
-                    "status": "ready",
-                    "prepared_at": _utc_now().isoformat(),
-                    "error": None,
-                },
-            )
-            if not done:
-                print(f"{LOG} post={post_id} changed while preparing (re-queued or reset): result not marked ready", flush=True)
-                return "changed"
-            print(f"{LOG} post={post_id} ready ({pick.piece_type})", flush=True)
-            return "ready"
+            model_path = self._model_image(shop_id, post_id, frame, pick.piece_type)
+            return self._mark_ready(post_id, model_path, pick.piece_type)
         except Exception as exc:
             message = str(exc) if isinstance(exc, PrepError) else f"{type(exc).__name__}: {exc}"
             error = safe_error(message, token)
@@ -729,9 +722,10 @@ class PostPrep:
             token = None
 
     def process_overridden(self, post: dict) -> str:
-        """A post whose picture the admin swapped: draw the model image from the saved
-        source_frame_path only (same prompt, same cost logging, no credits). No Instagram read,
-        no download, no pick; source_frame_path and piece_type are never changed here."""
+        """A post whose picture the admin swapped: check the saved source_frame_path and, only
+        when IG_MODEL_IMAGE_ENABLED, draw the model image from it (same prompt, same cost logging,
+        no credits). No Instagram read, no download, no pick; source_frame_path and piece_type
+        are never changed here."""
         post_id, shop_id = str(post["id"]), str(post["shop_id"])
         try:
             frame_path = str(post.get("source_frame_path") or "").strip()
@@ -746,24 +740,10 @@ class PostPrep:
             except Exception:
                 raise PrepError("swapped picture is not a readable picture") from None
             piece_type = str(post.get("piece_type") or "other")
-            print(f"{LOG} post={post_id}: swapped picture, model image only ({piece_type})", flush=True)
+            print(f"{LOG} post={post_id}: swapped picture, no picture pick ({piece_type})", flush=True)
 
-            model_path = f"{shop_id}/{post_id}/model.jpg"
-            self._generate_model_image(shop_id, frame, piece_type, model_path)
-            done = self._update(
-                post_id,
-                {
-                    "model_image_path": model_path,
-                    "status": "ready",
-                    "prepared_at": _utc_now().isoformat(),
-                    "error": None,
-                },
-            )
-            if not done:
-                print(f"{LOG} post={post_id} changed while preparing (re-queued or reset): result not marked ready", flush=True)
-                return "changed"
-            print(f"{LOG} post={post_id} ready (swapped picture, {piece_type})", flush=True)
-            return "ready"
+            model_path = self._model_image(shop_id, post_id, frame, piece_type)
+            return self._mark_ready(post_id, model_path, f"swapped picture, {piece_type}")
         except Exception as exc:
             message = str(exc) if isinstance(exc, PrepError) else f"{type(exc).__name__}: {exc}"
             error = safe_error(message)
@@ -815,6 +795,34 @@ class PostPrep:
             **fields,
         )
         return pick
+
+    def _model_image(self, shop_id: str, post_id: str, frame: bytes, piece_type: str) -> Optional[str]:
+        """The saved model image's path, or None when IG_MODEL_IMAGE_ENABLED is off (then no
+        image model call and no 'ig_model_image' attempt)."""
+        if not model_image_enabled():
+            return None
+        model_path = f"{shop_id}/{post_id}/model.jpg"
+        self._generate_model_image(shop_id, frame, piece_type, model_path)
+        return model_path
+
+    def _mark_ready(self, post_id: str, model_path: Optional[str], note: str) -> str:
+        # model_path None also clears a model image left over from an earlier run (it would show
+        # an older picture than the one just picked).
+        done = self._update(
+            post_id,
+            {
+                "model_image_path": model_path,
+                "status": "ready",
+                "prepared_at": _utc_now().isoformat(),
+                "error": None,
+            },
+        )
+        if not done:
+            print(f"{LOG} post={post_id} changed while preparing (re-queued or reset): result not marked ready", flush=True)
+            return "changed"
+        suffix = "" if model_path else ", no model image"
+        print(f"{LOG} post={post_id} ready ({note}{suffix})", flush=True)
+        return "ready"
 
     def _generate_model_image(self, shop_id: str, frame: bytes, piece_type: str, model_path: str) -> None:
         prompt = model_image_prompt(piece_type)

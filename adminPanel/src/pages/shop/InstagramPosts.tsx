@@ -126,8 +126,12 @@ function PostCard({
       const form = new FormData();
       form.append("file", file);
       if ((PIECE_TYPES as readonly string[]).includes(pieceType)) form.append("piece_type", pieceType);
-      applyPost(await adminFetch<InstagramPost>(session, `${postUrl}/image`, { method: "POST", body: form }), !dirty);
-      setMessage({ ok: true, text: "Photo uploaded. The model image is being made again." });
+      const next = await adminFetch<InstagramPost>(session, `${postUrl}/image`, { method: "POST", body: form });
+      applyPost(next, !dirty);
+      setMessage({
+        ok: true,
+        text: next.status === "ready" ? "Photo uploaded and saved." : "Photo uploaded. The model image is being made again.",
+      });
     } catch (err) {
       setMessage({ ok: false, text: `Swap failed: ${errorMessage(err)}` });
     } finally {
@@ -166,7 +170,8 @@ function PostCard({
 
       <div className="ig-post-images">
         <ImageSlot label="Picked image" url={post.source_frame_url} post={post} />
-        <ImageSlot label="Model image" url={post.model_image_url} post={post} />
+        {/* The model image is off by default: no empty box when a post has none. */}
+        {post.model_image_url ? <ImageSlot label="Model image" url={post.model_image_url} post={post} /> : null}
       </div>
 
       {post.caption ? <p className="tiny muted ig-caption">{post.caption}</p> : null}

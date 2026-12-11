@@ -223,6 +223,20 @@ class SessionLookupTests(PublicApiTestCase):
         self.assertEqual(body["store_maps_url"], "https://maps.app.goo.gl/abc")
         self.assertFalse(body["tryon_sent"])
         self.assertIn(("instagram-posts", MODEL_PATH, 1800), self.db.signed)
+        # The picked picture, signed the same way.
+        self.assertIn(FRAME_PATH, body["piece_image_url"])
+        self.assertTrue(body["piece_image_url"].startswith("https://fake-project.supabase.test/"))
+        self.assertIn(("instagram-posts", FRAME_PATH, 1800), self.db.signed)
+
+    def test_ready_post_without_a_model_image(self):
+        # IG_MODEL_IMAGE_ENABLED off: the post is ready with only the picked picture.
+        self.post_row()["model_image_path"] = None
+        body = self.client.get(f"/ig-tryon/session/{CODE}").json()
+        self.assertEqual((body["post_status"], body["piece_type"]), ("ready", "earrings"))
+        self.assertIsNone(body["model_image_url"])
+        self.assertIn(FRAME_PATH, body["piece_image_url"])
+        self.assertFalse(any(path == MODEL_PATH for _bucket, path, _s in self.db.signed))
+        self.assertEqual(self.client.get(f"/ig-tryon/session/{CODE}/status").json()["error"], None)
 
     def test_preparing_and_failed_posts(self):
         for status, expected in (("pending", "preparing"), ("preparing", "preparing"), ("failed", "failed")):
@@ -230,6 +244,7 @@ class SessionLookupTests(PublicApiTestCase):
             body = self.client.get(f"/ig-tryon/session/{CODE}").json()
             self.assertEqual(body["post_status"], expected)
             self.assertIsNone(body["model_image_url"])
+            self.assertIsNone(body["piece_image_url"])
 
     def test_never_returns_private_data(self):
         self.db.tables["tryon_leads"].append(
@@ -376,6 +391,18 @@ class SubmitTests(PublicApiTestCase):
         self.assertNotIn(PHONE_LOCAL, str(attempt))
         self.assertNotIn(PHONE_LOCAL, out.getvalue())
         self.assertIn("****3210", out.getvalue())
+
+    def test_submit_works_without_a_model_image(self):
+        # Only the picked picture is ever used for the try-on; no model image needed.
+        self.post_row()["model_image_path"] = None
+        self.ready_session()
+        response = self.submit()
+        self.assertEqual(response.status_code, 202, response.text)
+        self.assertEqual(self.session["status"], "sent")
+        self.assertEqual(self.client.get(f"/ig-tryon/session/{CODE}/status").json(), {"status": "sent", "error": None})
+        _prompt, _selfie, reference_part = self.gemini.requests[0]["contents"]
+        self.assertEqual(reference_part.inline_data.data, self.db.files[("instagram-posts", FRAME_PATH)])
+        self.assertEqual(len(self.ledger("web_tryon")), 1)
 
     def test_one_tryon_per_session(self):
         self.ready_session()

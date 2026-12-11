@@ -6,8 +6,9 @@
 - GET  /admin/shops/{shop_id}/instagram/posts?page=1      -> posts, newest first, 20 a page, signed image URLs
 - PUT  /admin/shops/{shop_id}/instagram/posts/{post_id}   -> piece type and the post's own voucher terms
 - POST /admin/shops/{shop_id}/instagram/posts/{post_id}/image  (multipart: file, piece_type?)
-       -> swap the picked picture for a shop-uploaded jewellery photo; the worker then draws the
-          model image from it (status 'pending', is_overridden = true)
+       -> swap the picked picture for a shop-uploaded jewellery photo (is_overridden = true).
+          IG_MODEL_IMAGE_ENABLED off (default): the post is 'ready' at once, no model image.
+          On: status 'pending' and the worker draws the model image from it.
 - GET  /admin/shops/{shop_id}/instagram/leads?page=1      -> leads, newest first, 50 a page (full phone numbers)
 - GET  /admin/shops/{shop_id}/instagram/leads.csv?date_from=&date_to=  -> the same columns as CSV
 
@@ -28,6 +29,7 @@ from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, 
 from fastapi.responses import Response
 
 from admin_deps import verify_admin_secret
+from config import get_settings
 from instagram_tryon import prompts
 from instagram_tryon.public_api import signed_url
 from supabase_client import get_supabase_admin_client
@@ -651,6 +653,10 @@ def swap_post_image(
         "error": None,
         "status": "pending",
     }
+    if not get_settings().IG_MODEL_IMAGE_ENABLED:
+        # No model image to draw: the saved picture is all the try-on needs, so ready now.
+        values["status"] = "ready"
+        values["prepared_at"] = (now or _utc_now()).astimezone(timezone.utc).isoformat()
     if piece:
         values["piece_type"] = piece
     # Only if nothing changed in between (a worker could have claimed it a moment ago).
